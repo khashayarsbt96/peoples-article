@@ -9,6 +9,7 @@ describe("normalizePhone", () => {
   it("accepts a 00 international prefix and Persian digits", () => {
     expect(normalizePhone("0098 912 345 6789")).toBe("+989123456789");
     expect(normalizePhone("+۹۸۹۱۲۳۴۵۶۷۸۹")).toBe("+989123456789");
+    expect(normalizePhone("۰۰۹۸۹۱۲۳۴۵۶۷۸۹")).toBe("+989123456789");
   });
   it("rejects numbers without a country code or with letters", () => {
     expect(normalizePhone("0501234567")).toBeNull();

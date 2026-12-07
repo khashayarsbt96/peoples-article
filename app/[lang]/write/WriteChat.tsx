@@ -224,7 +224,7 @@ export default function WriteChat({ lang, t }: { lang: Locale; t: T }) {
           {error === "unauthorized" && <a href={`/${lang}/login`}>→</a>}
         </p>
       )}
-      {error === "refused" && phase === "compose" && (
+      {(error === "refused" || error === "not_configured") && phase === "compose" && (
         <div className="row">
           <button type="button" className="button secondary" onClick={() => save(true)}>
             {t.keepOriginal}

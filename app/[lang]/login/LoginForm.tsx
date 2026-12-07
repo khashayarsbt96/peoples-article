@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Dictionary } from "@/lib/i18n/en";
+import { toWesternDigits } from "@/lib/digits";
 
 type T = Dictionary["login"];
 type ErrorKey = keyof T["errors"];
@@ -75,7 +76,7 @@ export default function LoginForm({ lang, t }: { lang: string; t: T }) {
             pattern="[0-9]*"
             maxLength={10}
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            onChange={(e) => setCode(toWesternDigits(e.target.value).replace(/\D/g, ""))}
             required
             autoFocus
           />

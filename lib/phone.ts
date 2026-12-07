@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { toWesternDigits } from "./digits";
 
 /**
  * Normalise a phone number to E.164 (+ followed by 8 to 15 digits).
@@ -6,12 +7,10 @@ import { createHmac } from "node:crypto";
  * Foreign and virtual numbers are allowed on purpose.
  */
 export function normalizePhone(input: string): string | null {
-  const trimmed = input.trim().replace(/^00/, "+");
-  if (!trimmed.startsWith("+")) return null;
   // Convert Persian and Arabic-Indic digits so people can type on their own keyboard.
-  const westernised = trimmed.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
-  const digits = westernised.slice(1).replace(/[\s\-().]/g, "");
+  const trimmed = toWesternDigits(input.trim()).replace(/^00/, "+");
+  if (!trimmed.startsWith("+")) return null;
+  const digits = trimmed.slice(1).replace(/[\s\-().]/g, "");
   if (!/^[1-9]\d{7,14}$/.test(digits)) return null;
   return `+${digits}`;
 }
