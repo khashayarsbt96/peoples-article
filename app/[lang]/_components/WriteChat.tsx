@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Dictionary } from "@/lib/i18n/en";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -16,19 +16,33 @@ interface Draft {
 
 const MIN = 40;
 const MAX = 10_000;
+// Holds an unsent account while the writer signs in. sessionStorage is
+// per-tab and is cleared when the tab closes; we also delete it on restore.
+const PENDING_KEY = "pa_pending_account";
 
 /**
- * The writing flow, shown as a conversation: the assistant asks, the writer
- * answers, the assistant proposes a draft, and the writer edits and approves.
- * Nothing is saved until the writer presses approve (or keeps the original).
- * <textarea dir="auto"> lets each text follow its own script direction, so a
- * Persian account typed on the English interface still reads right to left.
+ * The writing flow on the home page: the writer types into the wide box, the
+ * assistant proposes a draft, and the writer edits and approves. Nothing is
+ * saved until the writer presses approve (or keeps the original).
+ * dir="auto" lets each text follow its own script direction, so a Persian
+ * account typed on the English interface still reads right to left.
  */
-export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T; demoNotice: string }) {
+export default function WriteChat({
+  lang,
+  t,
+  demoNotice,
+  signedIn,
+}: {
+  lang: Locale;
+  t: T;
+  demoNotice: string;
+  signedIn: boolean;
+}) {
   const [text, setText] = useState("");
   const [country, setCountry] = useState("");
   const [place, setPlace] = useState("");
   const [date, setDate] = useState("");
+  const [expanded, setExpanded] = useState(false);
   const [phase, setPhase] = useState<Phase>("compose");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [title, setTitle] = useState("");
@@ -37,6 +51,28 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
   const [isDemoDraft, setIsDemoDraft] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
   const [lengthHint, setLengthHint] = useState<string | null>(null);
+
+  // Bring back an account the writer typed before signing in.
+  useEffect(() => {
+    const saved = sessionStorage.getItem(PENDING_KEY);
+    if (!saved) return;
+    sessionStorage.removeItem(PENDING_KEY);
+    try {
+      const p = JSON.parse(saved);
+      setText(p.text ?? "");
+      setCountry(p.country ?? "");
+      setPlace(p.place ?? "");
+      setDate(p.date ?? "");
+      setExpanded(true);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  function goSignIn() {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ text, country, place, date }));
+    window.location.href = `/${lang}/login`;
+  }
 
   function errorFrom(status: number, code?: string): ErrorKey {
     if (status === 401) return "unauthorized";
@@ -50,6 +86,7 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
     if (trimmed.length < MIN) return setLengthHint(t.tooShort);
     if (trimmed.length > MAX) return setLengthHint(t.tooLong);
     setLengthHint(null);
+    if (!signedIn) return goSignIn();
     setError(null);
     setPhase("polishing");
     try {
@@ -59,6 +96,7 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
         body: JSON.stringify({ text: trimmed, locale: lang, approxPlace: place, eventDate: date }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) return goSignIn();
       if (!res.ok) {
         setError(errorFrom(res.status, data.error));
         setPhase("compose");
@@ -95,6 +133,7 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) return goSignIn();
       if (!res.ok) {
         setError(errorFrom(res.status, data.error));
         setPhase(draft ? "review" : "compose");
@@ -115,60 +154,68 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
     setDraft(null);
     setNewNumbers([]);
     setError(null);
+    setExpanded(false);
     setPhase("compose");
   }
 
   const busy = phase === "polishing" || phase === "saving";
+  const open = expanded || text.length > 0;
 
   return (
-    <div className="chat" aria-live="polite">
-      <div className="bubble bot">{t.botWelcome}</div>
-
+    <div className="writer" aria-live="polite">
       {phase === "compose" || phase === "polishing" ? (
-        <form className="bubble user composer stack" onSubmit={polish}>
+        <form className="composer" onSubmit={polish}>
           <textarea
+            className="account-input"
             dir={text ? "auto" : undefined}
-            rows={10}
+            rows={open ? 8 : 1}
             placeholder={t.placeholder}
+            aria-label={t.placeholder}
             value={text}
+            onFocus={() => setExpanded(true)}
             onChange={(e) => setText(e.target.value)}
             maxLength={MAX}
             disabled={busy}
             required
           />
-          <div className="grid">
-            <label className="field">
-              <span>{t.countryLabel}</span>
-              <select value={country} onChange={(e) => setCountry(e.target.value)} disabled={busy}>
-                <option value="">{t.countryNone}</option>
-                <option value="IL">{t.countries.IL}</option>
-                <option value="IR">{t.countries.IR}</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>{t.placeLabel}</span>
-              <input dir="auto" value={place} maxLength={120} onChange={(e) => setPlace(e.target.value)} disabled={busy} />
-            </label>
-            <label className="field">
-              <span>{t.dateLabel}</span>
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={busy} />
-            </label>
-          </div>
-          {lengthHint && <p className="error">{lengthHint}</p>}
-          <div className="row">
-            <button type="submit" className="button" disabled={busy}>
-              {phase === "polishing" ? t.polishing : t.polish}
-            </button>
-          </div>
+          {open && (
+            <div className="composer-extra">
+              <div className="grid">
+                <label className="field">
+                  <span>{t.countryLabel}</span>
+                  <select value={country} onChange={(e) => setCountry(e.target.value)} disabled={busy}>
+                    <option value="">{t.countryNone}</option>
+                    <option value="IL">{t.countries.IL}</option>
+                    <option value="IR">{t.countries.IR}</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>{t.placeLabel}</span>
+                  <input dir="auto" value={place} maxLength={120} onChange={(e) => setPlace(e.target.value)} disabled={busy} />
+                </label>
+                <label className="field">
+                  <span>{t.dateLabel}</span>
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={busy} />
+                </label>
+              </div>
+              {lengthHint && <p className="error">{lengthHint}</p>}
+              <div className="row">
+                <button type="submit" className="button" disabled={busy}>
+                  {phase === "polishing" ? t.polishing : t.polish}
+                </button>
+                {!signedIn && <span className="muted small">{t.signInNote}</span>}
+              </div>
+            </div>
+          )}
         </form>
       ) : (
-        <div className="bubble user original" dir="auto">
+        <div className="panel original" dir="auto">
           {text}
         </div>
       )}
 
       {draft && (phase === "review" || phase === "saving") && (
-        <div className="bubble bot stack">
+        <div className="panel draft">
           {isDemoDraft ? <p className="warning">{demoNotice}</p> : <p>{t.draftIntro}</p>}
           <label className="field">
             <span>{t.draftTitleLabel}</span>
@@ -210,7 +257,7 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
       )}
 
       {phase === "saved" && (
-        <div className="bubble bot stack">
+        <div className="panel">
           <p>{t.saved}</p>
           <div className="row">
             <button type="button" className="button" onClick={reset}>
@@ -222,8 +269,7 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
 
       {error && (
         <p role="alert" className="error">
-          {t.errors[error]}{" "}
-          {error === "unauthorized" && <a href={`/${lang}/login`}>→</a>}
+          {t.errors[error]}
         </p>
       )}
       {(error === "refused" || error === "not_configured") && phase === "compose" && (

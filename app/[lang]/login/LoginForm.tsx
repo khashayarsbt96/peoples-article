@@ -46,7 +46,7 @@ export default function LoginForm({ lang, t }: { lang: string; t: T }) {
     const err = await post("/api/auth/verify", { phone, code });
     setBusy(false);
     if (err) setError(err);
-    else window.location.href = `/${lang}/write`;
+    else window.location.href = `/${lang}`;
   }
 
   return (
