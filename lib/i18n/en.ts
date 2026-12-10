@@ -7,17 +7,38 @@ const en = {
     banner: "Demo version: no SMS is sent and nothing is kept. Sign in with any number and the code 000000.",
     draftNotice: "Demo: the AI assistant is not connected yet, so this \"draft\" is just your original text.",
   },
-  nav: { home: "Home", write: "Write", login: "Sign in", logout: "Sign out", language: "Language" },
+  nav: {
+    home: "Home",
+    login: "Sign in",
+    logout: "Sign out",
+    language: "Language",
+    fakeNews: "Fake news",
+    onReview: "On review",
+    latest: "Latest",
+  },
   home: {
-    headline: "Your account of what is happening, written up as an article.",
-    intro:
-      "Write what you saw or lived through, in your own language. Our assistant turns it into a clear article draft. You approve every word before it is saved, and the assistant never adds facts.",
     pilot: "Pilot: Israel and Iran. Hebrew, Persian and English.",
-    cta: "Start writing",
     privacyTitle: "How we protect you",
     privacy1: "We never store your phone number. We keep only a scrambled (hashed) copy to recognise you.",
     privacy2: "Your name is never shown. Published stories show only how many people reported them.",
     privacy3: "Do not include names, addresses or anything that could identify you or others.",
+  },
+  published: {
+    title: "Published",
+    empty: "Nothing has been published yet.",
+    exampleBadge: "Example (demo only)",
+    exampleHeadline: "Example headline",
+    exampleBrief: "A short summary of the story appears here.",
+    exampleBody:
+      "Published stories show the article written from people's accounts, how many people reported it, and its label. This example is only shown in the demo.",
+    witnesses: "{n} witnesses",
+    labelCorroborated: "Witness-corroborated, no outside confirmation",
+  },
+  pages: {
+    fakeNewsIntro: "Reports that our checks found to be false, or that reliable sources contradict.",
+    onReviewIntro: "Stories people have reported that are still being checked. Nothing here is confirmed yet.",
+    latestIntro: "The most recently published stories.",
+    nothingYet: "Nothing here yet.",
   },
   login: {
     title: "Sign in with your phone",
@@ -43,7 +64,8 @@ const en = {
     title: "Write your account",
     botWelcome:
       "Tell me what happened, in your own words and your own language. Include what you saw, where (city or area is enough) and when. Leave out names and anything that could identify you.",
-    placeholder: "Write or paste your account here…",
+    placeholder: "Write your account here…",
+    signInNote: "Before the draft is made, you will be asked to sign in with your phone number.",
     countryLabel: "Country",
     countryNone: "Choose…",
     countries: { IL: "Israel", IR: "Iran" },
