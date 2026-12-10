@@ -29,6 +29,7 @@ export async function POST(request: Request) {
   const draftText = `${result.draft.title}\n${result.draft.body}`;
   return NextResponse.json({
     draft: result.draft,
+    demo: result.demo ?? false,
     newNumbers: newNumbers(parsed.data.text, draftText),
   });
 }

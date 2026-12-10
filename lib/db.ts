@@ -81,7 +81,10 @@ let store: Store | null = null;
 
 export function getStore(): Store {
   if (store) return store;
-  if (env.supabaseUrl && env.supabaseServiceRoleKey) {
+  if (env.demoMode) {
+    // Demo links never touch a real database, even if one is configured.
+    store = new MemoryStore();
+  } else if (env.supabaseUrl && env.supabaseServiceRoleKey) {
     // Service role key is server-only. Row Level Security blocks every other key.
     store = new SupabaseStore(
       createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {

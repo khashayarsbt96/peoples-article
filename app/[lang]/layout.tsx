@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { env } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale, localeInfo, locales } from "@/lib/i18n/config";
 import { getSession } from "@/lib/session";
@@ -34,6 +35,11 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
   return (
     <html lang={lang} dir={localeInfo[lang].dir}>
       <body>
+        {env.demoMode && (
+          <div className="demo-banner" role="note">
+            {t.demo.banner}
+          </div>
+        )}
         <header className="site-header">
           <Link href={`/${lang}`} className="brand">
             {t.meta.title}

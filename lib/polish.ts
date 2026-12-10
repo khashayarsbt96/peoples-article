@@ -18,7 +18,7 @@ const DraftSchema = z.object({
 export type Draft = z.infer<typeof DraftSchema>;
 
 export type PolishResult =
-  | { ok: true; draft: Draft }
+  | { ok: true; draft: Draft; demo?: boolean }
   | { ok: false; reason: "not_configured" | "refused" | "error" };
 
 const SYSTEM_PROMPT = `You are the writing assistant of People's Article, a platform where ordinary people in Israel and Iran publish first-hand accounts of events they lived through (war, protests, strikes, politics, the economy).
@@ -45,7 +45,10 @@ export async function polishAccount(input: {
   approxPlace: string | null;
   eventDate: string | null;
 }): Promise<PolishResult> {
-  if (!env.anthropicApiKey) return { ok: false, reason: "not_configured" };
+  if (!env.anthropicApiKey) {
+    if (env.demoMode) return { ok: true, draft: demoDraft(input.text), demo: true };
+    return { ok: false, reason: "not_configured" };
+  }
   client ??= new Anthropic({ apiKey: env.anthropicApiKey });
 
   const context = [
@@ -84,4 +87,14 @@ export async function polishAccount(input: {
     console.error("polish: request failed", error instanceof Error ? error.name : "unknown", status);
     return { ok: false, reason: "error" };
   }
+}
+
+/** Demo mode without an Anthropic key: show the review screen with the writer's own text. */
+function demoDraft(text: string): Draft {
+  const firstLine = text.split(/[\n.!?؟]/)[0]?.trim() ?? "";
+  return {
+    title: firstLine.length > 80 ? `${firstLine.slice(0, 80)}…` : firstLine,
+    body: text,
+    unclear_points: [],
+  };
 }

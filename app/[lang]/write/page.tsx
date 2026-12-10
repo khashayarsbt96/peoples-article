@@ -8,12 +8,13 @@ export default async function WritePage({ params }: PageProps<"/[lang]/write">) 
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
   if (!(await getSession())) redirect(`/${lang}/login`);
-  const t = getDictionary(lang).write;
+  const dict = getDictionary(lang);
+  const t = dict.write;
 
   return (
     <div className="stack">
       <h1>{t.title}</h1>
-      <WriteChat lang={lang} t={t} />
+      <WriteChat lang={lang} t={t} demoNotice={dict.demo.draftNotice} />
     </div>
   );
 }

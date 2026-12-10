@@ -98,3 +98,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .bubble.bot { background: var(--bot); align-self: flex-start; border-start-start-radius: 4px; }
 .bubble.user { background: var(--user); align-self: stretch; border-start-end-radius: 4px; }
 .bubble.original { white-space: pre-wrap; color: var(--muted); }
+
+.demo-banner {
+  background: var(--warn-bg); color: var(--fg); text-align: center;
+  padding: 0.4rem 1rem; font-size: 0.9rem; border-block-end: 1px solid var(--border);
+}

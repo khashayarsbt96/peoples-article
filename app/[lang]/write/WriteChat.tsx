@@ -24,7 +24,7 @@ const MAX = 10_000;
  * <textarea dir="auto"> lets each text follow its own script direction, so a
  * Persian account typed on the English interface still reads right to left.
  */
-export default function WriteChat({ lang, t }: { lang: Locale; t: T }) {
+export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T; demoNotice: string }) {
   const [text, setText] = useState("");
   const [country, setCountry] = useState("");
   const [place, setPlace] = useState("");
@@ -34,6 +34,7 @@ export default function WriteChat({ lang, t }: { lang: Locale; t: T }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [newNumbers, setNewNumbers] = useState<string[]>([]);
+  const [isDemoDraft, setIsDemoDraft] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
   const [lengthHint, setLengthHint] = useState<string | null>(null);
 
@@ -67,6 +68,7 @@ export default function WriteChat({ lang, t }: { lang: Locale; t: T }) {
       setTitle(data.draft.title);
       setBody(data.draft.body);
       setNewNumbers(data.newNumbers ?? []);
+      setIsDemoDraft(Boolean(data.demo));
       setPhase("review");
     } catch {
       setError("generic");
@@ -167,7 +169,7 @@ export default function WriteChat({ lang, t }: { lang: Locale; t: T }) {
 
       {draft && (phase === "review" || phase === "saving") && (
         <div className="bubble bot stack">
-          <p>{t.draftIntro}</p>
+          {isDemoDraft ? <p className="warning">{demoNotice}</p> : <p>{t.draftIntro}</p>}
           <label className="field">
             <span>{t.draftTitleLabel}</span>
             <input dir="auto" value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy} />

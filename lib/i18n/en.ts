@@ -3,6 +3,10 @@ const en = {
     title: "People's Article",
     description: "First-hand accounts from people living the news, written up as articles.",
   },
+  demo: {
+    banner: "Demo version: no SMS is sent and nothing is kept. Sign in with any number and the code 000000.",
+    draftNotice: "Demo: the AI assistant is not connected yet, so this \"draft\" is just your original text.",
+  },
   nav: { home: "Home", write: "Write", login: "Sign in", logout: "Sign out", language: "Language" },
   home: {
     headline: "Your account of what is happening, written up as an article.",

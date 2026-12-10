@@ -28,6 +28,12 @@ npm test          # unit tests
 npm run build     # production build and type check
 ```
 
+## Demo link (no keys needed)
+
+To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
+
+Never set `DEMO_MODE` on the real site: anyone can sign in with any number.
+
 ## Configuration
 
 Every secret is an environment variable; see [.env.example](.env.example). In production, add them in **Vercel → Project → Settings → Environment Variables**. Never commit them or paste them into chat.

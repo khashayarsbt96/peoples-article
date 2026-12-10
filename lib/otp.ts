@@ -1,6 +1,6 @@
 import "server-only";
 import twilio from "twilio";
-import { env } from "./env";
+import { env, fakeOtp } from "./env";
 
 export type OtpResult = "ok" | "invalid" | "not_configured" | "error";
 
@@ -14,7 +14,7 @@ function client() {
  * for delivery; our own database never sees it.
  */
 export async function sendOtp(e164: string, locale: string): Promise<OtpResult> {
-  if (env.devFakeOtp) return "ok";
+  if (fakeOtp) return "ok";
   const c = client();
   if (!c) return "not_configured";
   try {
@@ -33,7 +33,7 @@ export async function sendOtp(e164: string, locale: string): Promise<OtpResult> 
 }
 
 export async function checkOtp(e164: string, code: string): Promise<OtpResult> {
-  if (env.devFakeOtp) return code === "000000" ? "ok" : "invalid";
+  if (fakeOtp) return code === "000000" ? "ok" : "invalid";
   const c = client();
   if (!c) return "not_configured";
   try {
