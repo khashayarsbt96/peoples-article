@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dictionary } from "@/lib/i18n/en";
 import type { Locale } from "@/lib/i18n/config";
 
@@ -16,9 +16,22 @@ interface Draft {
 
 const MIN = 40;
 const MAX = 10_000;
-// Holds an unsent account while the writer signs in. sessionStorage is
-// per-tab and is cleared when the tab closes; we also delete it on restore.
+// Holds unsent work (the account, and the draft with the writer's edits)
+// while the writer signs in or leaves the page. sessionStorage is per-tab and
+// is cleared when the tab closes; we also delete it as soon as it is restored.
 const PENDING_KEY = "pa_pending_account";
+
+interface Pending {
+  text: string;
+  country: string;
+  place: string;
+  date: string;
+  draft: Draft | null;
+  title: string;
+  body: string;
+  newNumbers: string[];
+  isDemoDraft: boolean;
+}
 
 /**
  * The writing flow on the home page: the writer types into the wide box, the
@@ -52,25 +65,54 @@ export default function WriteChat({
   const [error, setError] = useState<ErrorKey | null>(null);
   const [lengthHint, setLengthHint] = useState<string | null>(null);
 
-  // Bring back an account the writer typed before signing in.
+  // Latest unsent work, kept in a ref so it can be stashed when the page
+  // goes away (header Sign in link, language switch, another page, reload).
+  const pendingRef = useRef<Pending | null>(null);
+  pendingRef.current =
+    phase === "saved" || !text.trim()
+      ? null
+      : { text, country, place, date, draft, title, body, newNumbers, isDemoDraft };
+
+  function stash() {
+    if (pendingRef.current) sessionStorage.setItem(PENDING_KEY, JSON.stringify(pendingRef.current));
+    else sessionStorage.removeItem(PENDING_KEY);
+  }
+
   useEffect(() => {
+    // Bring back work from before sign-in or from an earlier visit in this tab.
     const saved = sessionStorage.getItem(PENDING_KEY);
-    if (!saved) return;
-    sessionStorage.removeItem(PENDING_KEY);
-    try {
-      const p = JSON.parse(saved);
-      setText(p.text ?? "");
-      setCountry(p.country ?? "");
-      setPlace(p.place ?? "");
-      setDate(p.date ?? "");
-      setExpanded(true);
-    } catch {
-      /* ignore */
+    if (saved) {
+      sessionStorage.removeItem(PENDING_KEY);
+      try {
+        const p = JSON.parse(saved) as Partial<Pending>;
+        setText(p.text ?? "");
+        setCountry(p.country ?? "");
+        setPlace(p.place ?? "");
+        setDate(p.date ?? "");
+        setExpanded(true);
+        if (p.draft) {
+          setDraft(p.draft);
+          setTitle(p.title ?? p.draft.title);
+          setBody(p.body ?? p.draft.body);
+          setNewNumbers(p.newNumbers ?? []);
+          setIsDemoDraft(Boolean(p.isDemoDraft));
+          setPhase("review");
+        }
+      } catch {
+        /* ignore */
+      }
     }
+    // Leaving through a link (client navigation) unmounts this component;
+    // a reload or a full navigation fires pagehide instead.
+    window.addEventListener("pagehide", stash);
+    return () => {
+      window.removeEventListener("pagehide", stash);
+      stash();
+    };
   }, []);
 
   function goSignIn() {
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ text, country, place, date }));
+    stash();
     window.location.href = `/${lang}/login`;
   }
 
