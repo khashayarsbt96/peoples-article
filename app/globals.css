@@ -1,0 +1,105 @@
+/* Logical properties (margin-inline, padding-inline-start, inset-inline-end…)
+   are used everywhere so the same styles work for right-to-left Persian and
+   Hebrew and left-to-right English. Avoid left/right in new styles. */
+
+:root {
+  --bg: #fafaf7;
+  --fg: #1c1c1a;
+  --muted: #5f5e58;
+  --accent: #1f5f8b;
+  --accent-fg: #fff;
+  --card: #fff;
+  --border: #dcdad2;
+  --bot: #eef3f7;
+  --user: #fff;
+  --error: #a3261d;
+  --warn-bg: #fff6dd;
+  --radius: 12px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161614;
+    --fg: #ecebe6;
+    --muted: #a3a29b;
+    --accent: #6fb0e0;
+    --accent-fg: #0b1620;
+    --card: #1f1f1c;
+    --border: #3a3934;
+    --bot: #1d2833;
+    --user: #22221f;
+    --error: #ff8a7f;
+    --warn-bg: #3a3218;
+  }
+}
+
+html[lang="fa"] { --font: "Vazirmatn", "Noto Sans Arabic", Tahoma, system-ui, sans-serif; }
+html[lang="he"] { --font: "Rubik", "Noto Sans Hebrew", "Arial Hebrew", Arial, system-ui, sans-serif; }
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 1.05rem;
+  line-height: 1.7;
+}
+
+main { max-width: 760px; margin-inline: auto; padding: 1.5rem 1rem 4rem; }
+h1 { font-size: 1.7rem; line-height: 1.3; margin-block: 0.5rem; }
+h2 { font-size: 1.2rem; margin-block: 0 0.5rem; }
+a { color: var(--accent); }
+
+.site-header {
+  display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between;
+  padding: 0.75rem 1rem; border-block-end: 1px solid var(--border); background: var(--card);
+}
+.site-header nav { display: flex; gap: 1rem; align-items: center; }
+.brand { font-weight: 700; text-decoration: none; color: var(--fg); }
+
+.stack > * + * { margin-block-start: 1rem; }
+.narrow { max-width: 440px; }
+.lead { font-size: 1.15rem; }
+.muted { color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.grid { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.25rem; }
+.card ul { padding-inline-start: 1.25rem; margin: 0; }
+
+.field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.95rem; }
+input, select, textarea {
+  font: inherit; color: inherit; background: var(--card);
+  border: 1px solid var(--border); border-radius: 8px; padding: 0.55rem 0.7rem; width: 100%;
+}
+textarea { resize: vertical; min-height: 6rem; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 3px solid var(--accent); outline-offset: 2px;
+}
+
+.button {
+  display: inline-block; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none;
+  background: var(--accent); color: var(--accent-fg); border: 0; border-radius: 8px; padding: 0.6rem 1.1rem;
+}
+.button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+.button:disabled { opacity: 0.6; cursor: progress; }
+.link-button { font: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; }
+
+.error { color: var(--error); }
+.warning { background: var(--warn-bg); border-radius: 8px; padding: 0.6rem 0.8rem; }
+.note ul { margin: 0.25rem 0 0; padding-inline-start: 1.25rem; }
+
+.chat { display: flex; flex-direction: column; gap: 1rem; }
+.bubble { border-radius: var(--radius); padding: 0.9rem 1rem; max-width: 100%; border: 1px solid var(--border); }
+.bubble.bot { background: var(--bot); align-self: flex-start; border-start-start-radius: 4px; }
+.bubble.user { background: var(--user); align-self: stretch; border-start-end-radius: 4px; }
+.bubble.original { white-space: pre-wrap; color: var(--muted); }
+
+.demo-banner {
+  background: var(--warn-bg); color: var(--fg); text-align: center;
+  padding: 0.4rem 1rem; font-size: 0.9rem; border-block-end: 1px solid var(--border);
+}

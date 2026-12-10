@@ -1,0 +1,49 @@
+import "server-only";
+
+/**
+ * Central place for reading configuration. Every secret comes from environment
+ * variables (Vercel project settings in production, .env.local in development).
+ * Nothing here is ever sent to the browser.
+ */
+export const isProduction = process.env.NODE_ENV === "production";
+
+function read(name: string): string | undefined {
+  const value = process.env[name];
+  return value && value.trim() !== "" ? value : undefined;
+}
+
+export const env = {
+  sessionSecret: read("SESSION_SECRET"),
+  phoneHashPepper: read("PHONE_HASH_PEPPER"),
+
+  twilioAccountSid: read("TWILIO_ACCOUNT_SID"),
+  twilioAuthToken: read("TWILIO_AUTH_TOKEN"),
+  twilioVerifyServiceSid: read("TWILIO_VERIFY_SERVICE_SID"),
+
+  supabaseUrl: read("SUPABASE_URL"),
+  supabaseServiceRoleKey: read("SUPABASE_SERVICE_ROLE_KEY"),
+
+  anthropicApiKey: read("ANTHROPIC_API_KEY"),
+  polishModel: read("CLAUDE_POLISH_MODEL") ?? "claude-sonnet-5-5",
+
+  /**
+   * Demo mode, for a test link that runs with no other keys: no SMS (code
+   * 000000), an in-memory database that keeps nothing, and a placeholder draft
+   * when no Anthropic key is set. A banner says so on every page.
+   * Never turn this on for the real site.
+   */
+  demoMode: read("DEMO_MODE") === "true",
+};
+
+/** Accept the code 000000 without sending an SMS (local development or demo mode). */
+export const fakeOtp = env.demoMode || (!isProduction && read("DEV_FAKE_OTP") === "true");
+
+export function requireSecret(name: "sessionSecret" | "phoneHashPepper"): string {
+  const value = env[name];
+  if (value && value.length >= 32) return value;
+  if (!isProduction || env.demoMode) {
+    // Stable throwaway value so local development and demo links work without setup.
+    return `dev-only-${name}-not-for-production-use-000000`;
+  }
+  throw new Error(`Missing or too short secret: ${name} (need at least 32 characters)`);
+}
