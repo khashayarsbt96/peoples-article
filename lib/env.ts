@@ -34,6 +34,15 @@ export const env = {
   cronSecret: read("CRON_SECRET"),
 
   /**
+   * Contributor ids allowed to open the editor screens, separated by commas.
+   * Each person finds their own id at the bottom of their "Your accounts" page.
+   */
+  editorIds: (read("EDITOR_IDS") ?? "")
+    .split(",")
+    .map((id) => id.trim().toLowerCase())
+    .filter(Boolean),
+
+  /**
    * Demo mode, for a test link that runs with no other keys: no SMS (code
    * 000000), an in-memory database that keeps nothing, and a placeholder draft
    * when no Anthropic key is set. A banner says so on every page.

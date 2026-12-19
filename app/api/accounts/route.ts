@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { SaveRequest } from "@/lib/accountInput";
 import { getStore } from "@/lib/db";
+import { env } from "@/lib/env";
 import { runFactCheck } from "@/lib/factcheck/run";
 import { jsonError, sameOrigin } from "@/lib/http";
 import { rateLimit } from "@/lib/rateLimit";
@@ -52,7 +53,9 @@ export async function POST(request: Request) {
   // original text, not the polished draft, so the polish can never add facts
   // to what gets checked. If this run is skipped or fails, the record stays
   // pending or failed and the scheduled job picks it up.
-  if (rateLimit(`factcheck:${contributorId}`, CHECKS_PER_DAY, 24 * 60 * 60_000)) {
+  // On the demo link the writing screen runs the check itself and shows the
+  // result (app/api/factcheck/preview), so it isn't run twice.
+  if (!env.demoMode && rateLimit(`factcheck:${contributorId}`, CHECKS_PER_DAY, 24 * 60 * 60_000)) {
     const account = {
       contributorId,
       text: d.text,
@@ -63,5 +66,5 @@ export async function POST(request: Request) {
     after(() => runFactCheck(accountId, account));
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, id: accountId });
 }

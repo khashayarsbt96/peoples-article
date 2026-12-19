@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { isEditor } from "@/lib/editors";
 import { env } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale, localeInfo, locales } from "@/lib/i18n/config";
@@ -30,7 +31,8 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
   const t = getDictionary(lang);
-  const signedIn = (await getSession()) !== null;
+  const me = await getSession();
+  const signedIn = me !== null;
 
   return (
     <html lang={lang} dir={localeInfo[lang].dir}>
@@ -46,6 +48,8 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
           </Link>
           <nav aria-label="main">
             <Link href={`/${lang}/write`}>{t.nav.write}</Link>
+            {signedIn && <Link href={`/${lang}/accounts`}>{t.nav.accounts}</Link>}
+            {isEditor(me) && <Link href={`/${lang}/editor`}>{t.nav.editor}</Link>}
             {signedIn ? (
               <LogoutButton lang={lang} label={t.nav.logout} />
             ) : (

@@ -20,6 +20,8 @@ create table public.fact_checks (
   provider         text check (char_length(provider) <= 100),
   submission_kind  text check (submission_kind in ('first_hand', 'news_report', 'hearsay')),
   outside_result   text check (outside_result in ('confirmed', 'partial', 'no_coverage', 'contradicted')),
+  -- Status if this account were its own story; writers see a plain version of it.
+  story_status     text check (story_status in ('gathering', 'verified', 'witness_corroborated', 'held_for_review')),
   report           jsonb,
   error            text check (char_length(error) <= 200),
   created_at       timestamptz not null default now(),

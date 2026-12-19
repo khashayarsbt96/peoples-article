@@ -12,6 +12,8 @@ A browser app where ordinary people write first-hand accounts of what is happeni
 - "Never add facts" is enforced twice: by the assistant's instructions, and by a deterministic check that flags any number in the draft that was not in the original.
 
 - **Automatic fact check** (see below): after an account is saved, the app pulls out its claims, searches approved news outlets, gives each claim a verdict and the account an outside-check result. Results are stored in the `fact_checks` table.
+- **Your accounts** (`/[lang]/accounts`): each writer sees their own accounts with a plain status only (received, being compared with other accounts, waiting for an editor). No verdicts or sources, so the check can't be used to tune a story until it passes.
+- **Editor screens** (`/[lang]/editor`): every account with its full fact-check report, claim by claim with sources. Only the people listed in `EDITOR_IDS` can open them.
 
 Not yet built (next steps in the plan): grouping accounts into stories and the consistency score, the editor screen (to read fact-check results), the public story page.
 
@@ -48,11 +50,15 @@ Two fixes from the first hand-run test (the Hormuz story, kept as a test case in
 
 **Cost.** Each check makes three AI calls and up to 15 web searches ($10 per 1,000 searches). With the default model this should be roughly $0.50 to $1.50 per account; measure it on the first real runs. Set a monthly spending limit in the Claude Console. Setting `CLAUDE_CHECK_MODEL=claude-sonnet-5-5` roughly halves the token cost.
 
+**Who sees what.** Writers see only a plain status on their "Your accounts" page ([lib/factcheck/writerStatus.ts](lib/factcheck/writerStatus.ts)). Editors see the full report on the editor screens. To make someone an editor, they sign in, copy the private ID shown at the bottom of their "Your accounts" page, and you add it to `EDITOR_IDS` in Vercel (several IDs separated by commas), then redeploy.
+
 **Swapping the AI.** The pipeline only needs the two interfaces in [ai.ts](lib/factcheck/ai.ts): a model that returns JSON matching a schema, and a search that returns notes plus sources. To use a self-hosted open model later, implement both (the search on top of a news search service) and return them from [provider.ts](lib/factcheck/provider.ts); prompts, rules and tests stay the same. The tests already run the whole pipeline on a pretend provider.
 
 ## Demo link (no keys needed)
 
 To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
+
+With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the writer waits (1 to 3 minutes) and shows the full claim-by-claim result under the saved account ([app/api/factcheck/preview/route.ts](app/api/factcheck/preview/route.ts)), so the check can be tried out. Everyone signed in on the demo link can open the editor screens. The demo allows 5 checks per person per hour and 30 per server per day, since each one costs money. Accounts are kept in memory only and can disappear at any time.
 
 Never set `DEMO_MODE` on the real site: anyone can sign in with any number.
 
@@ -70,6 +76,7 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 | `CLAUDE_CHECK_MODEL` | Optional, defaults to `claude-opus-5-5` |
 | `FACTCHECK_PROVIDER` | Optional, defaults to `claude` (the only one so far) |
 | `CRON_SECRET` | Generate a random string of letters and numbers (at least 16). Vercel sends it to the scheduled fact-check job |
+| `EDITOR_IDS` | Private IDs of the editors, separated by commas. Each person finds theirs at the bottom of their "Your accounts" page |
 
 Database: run [supabase/migrations/0001_init.sql](supabase/migrations/0001_init.sql) and then [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql) in the Supabase SQL editor (or `supabase db push`). Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
 

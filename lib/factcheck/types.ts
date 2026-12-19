@@ -163,6 +163,9 @@ export interface StatusDecision {
   reasons: string[];
 }
 
+/** Where the automatic check of one saved account stands. */
+export type CheckState = "pending" | "done" | "failed" | "not_configured";
+
 // --- The full report saved for one account ---
 
 export interface FactCheckReport {
