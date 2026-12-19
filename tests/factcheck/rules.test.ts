@@ -91,14 +91,21 @@ describe("claim verdicts", () => {
     expect(v.result).toBe("no_coverage");
   });
 
-  it("turns disagreement between credible sources into partial", () => {
-    const [v] = decideVerdicts(
-      [claim("C1")],
-      sources,
-      judged([{ supporting_source_ids: ["S1"], contradicting_source_ids: ["S2"] }]),
-    );
-    expect(v.result).toBe("partial");
-    expect(v.adjustedBecause).toBe("credible sources disagree");
+  it("turns disagreement between credible sources into partial, whichever way the AI leaned", () => {
+    for (const result of ["confirmed", "contradicted"] as const) {
+      const [v] = decideVerdicts(
+        [claim("C1")],
+        sources,
+        judged([{ result, supporting_source_ids: ["S1"], contradicting_source_ids: ["S2"] }]),
+      );
+      expect(v.result).toBe("partial");
+      expect(v.adjustedBecause).toBe("credible sources disagree");
+    }
+  });
+
+  it("keeps a contradiction that no credible source disputes", () => {
+    const [v] = decideVerdicts([claim("C1")], sources, judged([{ result: "contradicted", contradicting_source_ids: ["S2"] }]));
+    expect(v.result).toBe("contradicted");
   });
 
   it("gives no coverage when the AI returns no verdict", () => {

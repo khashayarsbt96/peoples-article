@@ -94,7 +94,11 @@ function applyRules(
       if (contraCount > 0) return { result: "partial", reason: "credible sources disagree" };
       return { result: "confirmed", reason: null };
     case "contradicted":
-      if (contraCount >= rules.minOriginsToContradict) return { result: "contradicted", reason: null };
+      if (contraCount >= rules.minOriginsToContradict) {
+        // Same rule as for a confirmed proposal: credible sources on both sides make it disputed.
+        if (supportCount > 0) return { result: "partial", reason: "credible sources disagree" };
+        return { result: "contradicted", reason: null };
+      }
       if (supportCount > 0) return { result: "partial", reason: "no approved source contradicts it" };
       return { result: "no_coverage", reason: "no approved source contradicts it" };
     case "partial":

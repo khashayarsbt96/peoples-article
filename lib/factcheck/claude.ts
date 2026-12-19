@@ -145,8 +145,32 @@ export class ClaudeWebSearch implements EvidenceSearch {
       return { ok: false, reason: "error" };
     }
 
-    return { ok: true, value: collectResearch(blocks, searches) };
+    // When searches failed (rate limit, outage), "nothing found" would be a
+    // false No coverage that is never retried. Report an error instead, so the
+    // scheduled job runs the check again later.
+    const { failed, succeeded } = searchOutcomes(blocks);
+    const research = collectResearch(blocks, searches);
+    if (failed > 0 && (research.sources.length === 0 || failed >= succeeded)) {
+      console.error("factcheck: research searches failed", failed, "of", failed + succeeded);
+      return { ok: false, reason: "error" };
+    }
+    return { ok: true, value: research };
   }
+}
+
+/**
+ * Searches that returned results (possibly none) versus searches that failed.
+ * Hitting the search limit is not a failure: it only means enough searching.
+ */
+export function searchOutcomes(blocks: Anthropic.Beta.BetaContentBlock[]): { failed: number; succeeded: number } {
+  let failed = 0;
+  let succeeded = 0;
+  for (const block of blocks) {
+    if (block.type !== "web_search_tool_result") continue;
+    if (Array.isArray(block.content)) succeeded += 1;
+    else if (block.content.error_code !== "max_uses_exceeded") failed += 1;
+  }
+  return { failed, succeeded };
 }
 
 /**

@@ -157,6 +157,22 @@ describe("ClaudeWebSearch", () => {
     ]);
   });
 
+  it("reports failed searches as an error, not as no coverage, so the check is retried", async () => {
+    const call = (id: string) => ({ type: "server_tool_use", id, name: "web_search", input: { query: "q" } });
+    const outage = (id: string) => ({ type: "web_search_tool_result", tool_use_id: id, content: { type: "web_search_tool_result_error", error_code: "unavailable" } });
+    replies.push(stream([call("a"), outage("a"), call("b"), outage("b"), { type: "text", text: "Search was unavailable." }], "end_turn"));
+    const result = await new ClaudeWebSearch(client, "claude-opus-5-5").research(request);
+    expect(result).toEqual({ ok: false, reason: "error" });
+  });
+
+  it("treats reaching the search limit as finished, not failed", async () => {
+    const limit = { type: "web_search_tool_result", tool_use_id: "a", content: { type: "web_search_tool_result_error", error_code: "max_uses_exceeded" } };
+    const empty = { type: "web_search_tool_result", tool_use_id: "b", content: [] };
+    replies.push(stream([empty, limit, { type: "text", text: "C1: nothing found." }], "end_turn"));
+    const result = await new ClaudeWebSearch(client, "claude-opus-5-5").research(request);
+    expect(result).toMatchObject({ ok: true, value: { sources: [], notes: "C1: nothing found." } });
+  });
+
   it("stops resuming after the continuation limit", async () => {
     for (let i = 0; i < 5; i++) replies.push(stream([{ type: "text", text: "searching " }], "pause_turn"));
     const result = await new ClaudeWebSearch(client, "claude-opus-5-5", { searches: 1, fetches: 1, continuations: 1 }).research(request);
