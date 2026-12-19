@@ -1,12 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { FactCheckReport } from "@/lib/factcheck/types";
 import type { Dictionary } from "@/lib/i18n/en";
 import type { Locale } from "@/lib/i18n/config";
+import FactCheckView, { fill } from "../FactCheckView";
 
 type T = Dictionary["write"];
 type ErrorKey = keyof T["errors"];
 type Phase = "compose" | "polishing" | "review" | "saving" | "saved";
+type CheckErrorKey = keyof T["demoCheck"]["errors"];
+type DemoCheck =
+  | { state: "idle" }
+  | { state: "running"; startedAt: number }
+  | { state: "done"; report: FactCheckReport }
+  | { state: "error"; code: CheckErrorKey };
 
 interface Draft {
   title: string;
@@ -24,7 +32,20 @@ const MAX = 10_000;
  * <textarea dir="auto"> lets each text follow its own script direction, so a
  * Persian account typed on the English interface still reads right to left.
  */
-export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T; demoNotice: string }) {
+export default function WriteChat({
+  lang,
+  t,
+  demoNotice,
+  demoCheck,
+  checkT,
+}: {
+  lang: Locale;
+  t: T;
+  demoNotice: string;
+  /** Demo link only: run the fact check after saving and show the full result. */
+  demoCheck: boolean;
+  checkT: Dictionary["check"];
+}) {
   const [text, setText] = useState("");
   const [country, setCountry] = useState("");
   const [place, setPlace] = useState("");
@@ -37,6 +58,17 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
   const [isDemoDraft, setIsDemoDraft] = useState(false);
   const [error, setError] = useState<ErrorKey | null>(null);
   const [lengthHint, setLengthHint] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [check, setCheck] = useState<DemoCheck>({ state: "idle" });
+  const [seconds, setSeconds] = useState(0);
+  // Ignore a check that finishes after the writer has started over.
+  const checkRun = useRef(0);
+
+  useEffect(() => {
+    if (check.state !== "running") return;
+    const timer = setInterval(() => setSeconds(Math.round((Date.now() - check.startedAt) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [check]);
 
   function errorFrom(status: number, code?: string): ErrorKey {
     if (status === 401) return "unauthorized";
@@ -101,13 +133,41 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
         return;
       }
       setPhase("saved");
+      setSavedId(typeof data.id === "string" ? data.id : null);
+      if (demoCheck) void runCheck(typeof data.id === "string" ? data.id : null);
     } catch {
       setError("generic");
       setPhase(draft ? "review" : "compose");
     }
   }
 
+  async function runCheck(accountId: string | null) {
+    const run = ++checkRun.current;
+    setSeconds(0);
+    setCheck({ state: "running", startedAt: Date.now() });
+    let next: DemoCheck;
+    try {
+      const res = await fetch("/api/factcheck/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text.trim(), approxPlace: place, eventDate: date, accountId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.report) next = { state: "done", report: data.report };
+      else {
+        const code = data.error && data.error in t.demoCheck.errors ? (data.error as CheckErrorKey) : "generic";
+        next = { state: "error", code };
+      }
+    } catch {
+      next = { state: "error", code: "generic" };
+    }
+    if (run === checkRun.current) setCheck(next);
+  }
+
   function reset() {
+    checkRun.current += 1;
+    setCheck({ state: "idle" });
+    setSavedId(null);
     setText("");
     setPlace("");
     setDate("");
@@ -216,7 +276,35 @@ export default function WriteChat({ lang, t, demoNotice }: { lang: Locale; t: T;
             <button type="button" className="button" onClick={reset}>
               {t.writeAnother}
             </button>
+            <a href={`/${lang}/accounts`}>{t.seeAccounts}</a>
           </div>
+        </div>
+      )}
+
+      {phase === "saved" && check.state !== "idle" && (
+        <div className="bubble bot stack demo-check">
+          <h2>{checkT.title}</h2>
+          <p className="warning">{t.demoCheck.note}</p>
+          {check.state === "running" && (
+            <p role="status">
+              {t.demoCheck.running} <span className="muted">({fill(t.demoCheck.elapsed, { seconds })})</span>
+            </p>
+          )}
+          {check.state === "done" && <FactCheckView report={check.report} t={checkT} lang={lang} />}
+          {check.state === "error" && (
+            <>
+              <p role="alert" className="error">
+                {t.demoCheck.errors[check.code]}
+              </p>
+              {check.code !== "not_configured" && check.code !== "rate_limited" && (
+                <div className="row">
+                  <button type="button" className="button secondary" onClick={() => runCheck(savedId)}>
+                    {t.demoCheck.retry}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 
