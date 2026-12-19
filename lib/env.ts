@@ -26,6 +26,13 @@ export const env = {
   anthropicApiKey: read("ANTHROPIC_API_KEY"),
   polishModel: read("CLAUDE_POLISH_MODEL") ?? "claude-sonnet-5-5",
 
+  /** Which AI runs the automatic fact check. Only "claude" exists today. */
+  factCheckProvider: read("FACTCHECK_PROVIDER") ?? "claude",
+  /** Model for claims, outside research and verdicts. */
+  checkModel: read("CLAUDE_CHECK_MODEL") ?? "claude-opus-5-5",
+  /** Vercel sends this as a bearer token on scheduled (cron) calls. */
+  cronSecret: read("CRON_SECRET"),
+
   /**
    * Demo mode, for a test link that runs with no other keys: no SMS (code
    * 000000), an in-memory database that keeps nothing, and a placeholder draft
