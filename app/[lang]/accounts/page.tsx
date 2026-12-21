@@ -21,7 +21,7 @@ export default async function AccountsPage({ params }: PageProps<"/[lang]/accoun
   const date = new Intl.DateTimeFormat(lang, { dateStyle: "medium" });
 
   return (
-    <div className="stack">
+    <div className="page container stack">
       <h1>{t.title}</h1>
       <p>{t.intro}</p>
       {env.demoMode && <p className="warning">{t.demoNote}</p>}

@@ -22,7 +22,7 @@ export default async function EditorAccountPage({ params }: PageProps<"/[lang]/e
   const check = account.check;
 
   return (
-    <div className="stack">
+    <div className="page container stack">
       <p>
         <Link href={`/${lang}/editor`}>{t.back}</Link>
       </p>

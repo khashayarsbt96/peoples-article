@@ -7,11 +7,11 @@ import LoginForm from "./LoginForm";
 export default async function LoginPage({ params }: PageProps<"/[lang]/login">) {
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
-  if (await getSession()) redirect(`/${lang}/write`);
+  if (await getSession()) redirect(`/${lang}`);
   const t = getDictionary(lang).login;
 
   return (
-    <div className="stack narrow">
+    <div className="narrow stack">
       <h1>{t.title}</h1>
       <p className="muted">{t.explain}</p>
       <LoginForm lang={lang} t={t} />

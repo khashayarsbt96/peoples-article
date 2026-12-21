@@ -19,7 +19,7 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/editor">
   const date = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
 
   return (
-    <div className="stack">
+    <div className="page container stack">
       <h1>{t.title}</h1>
       <p>{t.intro}</p>
       {items.length === 0 ? (
