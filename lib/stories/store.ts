@@ -44,7 +44,7 @@ export interface StoryStore {
   verifiedStories(contributorIds: string[], exceptStoryId: string): Promise<Map<string, number>>;
   /** Mark a news check as started. False if another server started one first. */
   startCheck(story: StoryRecord, now: string): Promise<boolean>;
-  /** Stories whose latest news check started after this time. */
+  /** News checks started after this time, retries included. */
   countChecksSince(since: string): Promise<number>;
   /** With `unlessRejected`, does nothing if an editor rejected the story meanwhile. Returns whether it saved. */
   updateStory(id: string, patch: StoryPatch, options?: { unlessRejected?: boolean }): Promise<boolean>;
@@ -56,7 +56,7 @@ export interface StoryStore {
   listForEditor(limit: number): Promise<StoryRecord[]>;
 }
 
-/** The scheduled job stops looking at a story this long after its last change. */
+/** The scheduled job stops looking at a story this long after its last account or editor decision. */
 const OPEN_DAYS = 14;
 const DAY_MS = 24 * 60 * 60_000;
 const shiftDay = (day: string, days: number) => new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10);
@@ -196,7 +196,7 @@ export class SupabaseStoryStore implements StoryStore {
   async attach(storyId: string, accountId: string, claims: StoryClaim[], stances: Stances) {
     // Claims first: if a later step fails, the retry finds them and matches them.
     const updated_at = new Date().toISOString();
-    const saved = await this.sb.from("stories").update({ claims, updated_at }).eq("id", storyId);
+    const saved = await this.sb.from("stories").update({ claims, updated_at, active_at: updated_at }).eq("id", storyId);
     if (saved.error) this.fail("attach claims");
     const linked = await this.sb
       .from("story_accounts")
@@ -276,14 +276,18 @@ export class SupabaseStoryStore implements StoryStore {
       .eq("checks_run", story.checksRun)
       .select("id");
     if (error || !data) this.fail("startCheck");
-    return data.length === 1;
+    if (data.length === 0) return false;
+    // Without this record the daily limit would not hold, so no record, no check.
+    const recorded = await this.sb.from("news_check_starts").insert({ story_id: story.id, started_at: now });
+    if (recorded.error) this.fail("startCheck record");
+    return true;
   }
 
   async countChecksSince(since: string) {
     const { count, error } = await this.sb
-      .from("stories")
+      .from("news_check_starts")
       .select("id", { count: "exact", head: true })
-      .gte("check_started_at", since);
+      .gte("started_at", since);
     if (error || count === null) this.fail("countChecksSince");
     return count;
   }
@@ -293,6 +297,7 @@ export class SupabaseStoryStore implements StoryStore {
     for (const [key, value] of Object.entries(patch)) row[COLUMN[key as keyof StoryPatch]] = value;
     if (patch.evaluation) row.people = patch.evaluation.people;
     if (patch.editorDecision === null) row.editor_decision = "none";
+    if (patch.editorDecision) row.active_at = row.updated_at;
     let query = this.sb.from("stories").update(row).eq("id", id);
     if (options.unlessRejected) query = query.neq("editor_decision", "reject");
     const { data, error } = await query.select("id");
@@ -306,7 +311,7 @@ export class SupabaseStoryStore implements StoryStore {
       .select("id")
       .neq("status", "not_published")
       .or("people.gte.2,evaluation.is.null")
-      .gte("created_at", new Date(Date.now() - OPEN_DAYS * DAY_MS).toISOString())
+      .gte("active_at", new Date(Date.now() - OPEN_DAYS * DAY_MS).toISOString())
       .order("updated_at", { ascending: true })
       .limit(limit);
     if (error || !data) this.fail("listOpen");
@@ -347,6 +352,7 @@ export class MemoryStoryStore implements StoryStore {
   /** Account id to its place in a story. */
   readonly placed = new Map<string, { storyId: string; stances: Stances }>();
   private failures = new Map<string, number>();
+  private checkStarts: string[] = [];
   private lockedBy: { holder: string; until: number } | null = null;
 
   constructor(private tables: MemoryTables) {}
@@ -455,11 +461,12 @@ export class MemoryStoryStore implements StoryStore {
     const current = this.stories.get(story.id);
     if (!current || current.checkState !== story.checkState || current.checksRun !== story.checksRun) return false;
     this.set(story.id, { checkState: "running", checkStartedAt: now, checksRun: story.checksRun + 1 });
+    this.checkStarts.push(now);
     return true;
   }
 
   async countChecksSince(since: string) {
-    return this.all().filter((s) => s.checkStartedAt !== null && s.checkStartedAt >= since).length;
+    return this.checkStarts.filter((at) => at >= since).length;
   }
 
   async updateStory(id: string, patch: StoryPatch, options: { unlessRejected?: boolean } = {}) {

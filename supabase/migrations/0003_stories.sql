@@ -32,13 +32,16 @@ create table public.stories (
   -- Set while the story is public.
   published_at      timestamptz,
   log               jsonb not null default '[]',
+  -- When an account last joined or an editor last decided. The scheduled job
+  -- looks at stories by this, because it changes updated_at itself.
+  active_at         timestamptz not null default now(),
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now()
 );
 
 create index stories_event_date_idx on public.stories (event_date);
 create index stories_published_idx on public.stories (published_at desc) where published_at is not null;
-create index stories_check_started_idx on public.stories (check_started_at);
+create index stories_active_idx on public.stories (active_at);
 
 create table public.story_accounts (
   account_id  uuid primary key references public.accounts(id) on delete cascade,
@@ -49,6 +52,16 @@ create table public.story_accounts (
 );
 
 create index story_accounts_story_idx on public.story_accounts (story_id);
+
+-- One row per news check started, retries included. The daily limit counts
+-- these, because every start can cost money. Kept if the story is deleted.
+create table public.news_check_starts (
+  id          bigint generated always as identity primary key,
+  story_id    uuid references public.stories(id) on delete set null,
+  started_at  timestamptz not null
+);
+
+create index news_check_starts_time_idx on public.news_check_starts (started_at);
 
 -- How often comparing an account failed; it is given up on after a few tries.
 alter table public.fact_checks add column compare_attempts integer not null default 0 check (compare_attempts >= 0);
@@ -65,6 +78,7 @@ insert into public.job_locks (name) values ('compare-accounts');
 
 alter table public.stories enable row level security;
 alter table public.story_accounts enable row level security;
+alter table public.news_check_starts enable row level security;
 alter table public.job_locks enable row level security;
 -- Intentionally no policies: deny everything except the service role.
-revoke all on public.stories, public.story_accounts, public.job_locks from anon, authenticated;
+revoke all on public.stories, public.story_accounts, public.news_check_starts, public.job_locks from anon, authenticated;

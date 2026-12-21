@@ -272,6 +272,16 @@ describe("from accounts to a published story", () => {
     expect(await onlyStory()).toMatchObject({ status: "gathering", reasons: ["news_check_waiting"] });
   });
 
+  it("counts every try towards the daily limit, not every story", async () => {
+    pretend.failNews = true;
+    await people(15);
+    for (let i = 0; i < 3; i++) {
+      vi.setSystemTime(Date.now() + 2 * 60 * 60_000);
+      await advanceStory((await onlyStory()).id, memory.stories, ai, { maxChecksPerDay: 2 });
+    }
+    expect(pretend.searches).toHaveLength(2);
+  });
+
   it("does not publish when the news check fails, and tries again later", async () => {
     pretend.failNews = true;
     await people(15);
