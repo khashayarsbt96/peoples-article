@@ -13,7 +13,10 @@ import type { FoundSource, Research } from "./types";
 
 // If a safety classifier declines (accounts of violence can trigger this), the
 // API retries on a fallback model inside the same call.
-const FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
+const REFUSAL_FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
+
+/** Haiku models have no server-side fallback and reject the parameter. */
+const fallbackFor = (model: string) => (model.startsWith("claude-haiku") ? {} : REFUSAL_FALLBACK);
 
 export const RESEARCH_LIMITS = {
   /** Web searches per check. Each costs $0.01 on top of tokens. */
@@ -58,7 +61,7 @@ export class ClaudeModel implements StructuredModel {
           model: this.model,
           max_tokens: 64000,
           output_config: { effort: request.effort, format },
-          ...FALLBACK,
+          ...fallbackFor(this.model),
           system: request.system,
           messages: [{ role: "user", content: request.prompt }],
         })
@@ -68,6 +71,11 @@ export class ClaudeModel implements StructuredModel {
       return { ok: false, reason: "error" };
     }
     if (message.stop_reason === "refusal") return { ok: false, reason: "refused" };
+    if (message.stop_reason !== "end_turn") {
+      // Cut off, or the model could not match the schema: never use part of an answer.
+      console.error("factcheck: answer incomplete", message.stop_reason);
+      return { ok: false, reason: "error" };
+    }
     try {
       return { ok: true, value: parse(finalText(message.content)) as z.infer<S> };
     } catch {
@@ -127,7 +135,7 @@ export class ClaudeWebSearch implements EvidenceSearch {
             model: this.model,
             max_tokens: 64000,
             output_config: { effort: "high" },
-            ...FALLBACK,
+            ...fallbackFor(this.model),
             system: RESEARCH_SYSTEM,
             tools,
             messages,

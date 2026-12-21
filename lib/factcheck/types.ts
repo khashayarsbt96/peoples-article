@@ -15,11 +15,52 @@ export type ClaimBasis = z.infer<typeof ClaimBasis>;
 export const ClaimRole = z.enum(["core", "detail"]);
 export type ClaimRole = z.infer<typeof ClaimRole>;
 
+/** Kinds of event, used to compare accounts. "other" is always allowed. */
+export const EVENT_TYPES = [
+  "protest",
+  "strike",
+  "attack",
+  "clash",
+  "arrest",
+  "outage",
+  "economy",
+  "politics",
+  "accident",
+  "disaster",
+  "other",
+] as const;
+export type EventType = (typeof EVENT_TYPES)[number];
+
+/** What, where and when: enough to find other accounts of the same event. */
+export interface EventFingerprint {
+  type: EventType;
+  /** Town or city (and district), in English. Never an address. */
+  place: string | null;
+  /** "other" is anywhere outside the pilot countries. */
+  country: "IL" | "IR" | "other";
+  /** YYYY-MM-DD, or null if the account does not say. */
+  date: string | null;
+}
+
 export const ExtractionSchema = z.object({
   language: z.string().describe("ISO 639-1 code of the account's main language, for example fa, he or en."),
   event_summary: z
     .string()
     .describe("One neutral English sentence saying what event the account is about, where and when, without personal details."),
+  event: z
+    .object({
+      type: z.enum(EVENT_TYPES).describe("The kind of event the account is mainly about."),
+      place: z
+        .string()
+        .nullable()
+        .describe("Town or city, with the district if given, by its usual English name, for example 'Haifa, Hadar'. Never a street or address. Null if not stated."),
+      country: z.enum(["IL", "IR", "other"]).describe("Where the event happened."),
+      date: z
+        .string()
+        .nullable()
+        .describe("The day the event happened as YYYY-MM-DD (Gregorian), worked out from words such as 'yesterday' and the submission date. Null if the account does not say."),
+    })
+    .describe("What kind of event it was, where and when, used to find other accounts of the same event."),
   claims: z.array(
     z.object({
       text: z
@@ -166,6 +207,14 @@ export interface StatusDecision {
 /** Where the automatic check of one saved account stands. */
 export type CheckState = "pending" | "done" | "failed" | "not_configured";
 
+/** What an outside check of a list of claims produced. */
+export interface OutsideResult {
+  sources: CheckedSource[];
+  verdicts: ClaimVerdict[];
+  outside: OutsideCheck;
+  searches: number;
+}
+
 // --- The full report saved for one account ---
 
 export interface FactCheckReport {
@@ -181,13 +230,19 @@ export interface FactCheckReport {
   /** Links found in the account text (leads, not evidence). */
   citedUrls: string[];
   safety: Extraction["safety"];
+  event: EventFingerprint;
   claims: Claim[];
   /** Claims the AI proposed but that could not be traced to the account text. */
   droppedClaims: number;
   sources: CheckedSource[];
   verdicts: ClaimVerdict[];
-  outside: OutsideCheck;
-  /** Status if this account were its own story. Grouping is the next step. */
-  provisionalStatus: StatusDecision;
+  /**
+   * Null when the account was only read, not checked against the news. That is
+   * the normal case: the news check runs once per story (lib/stories), not
+   * once per account. Only the demo link checks a single account.
+   */
+  outside: OutsideCheck | null;
+  /** Status if this account were its own story. Null when it was only read. */
+  provisionalStatus: StatusDecision | null;
   searches: number;
 }

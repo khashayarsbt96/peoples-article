@@ -50,6 +50,9 @@ export interface EvidenceSearch {
 }
 
 export interface FactCheckAI {
+  /** Reads and compares accounts. Runs for every account, so it should be cheap. */
+  reader: StructuredModel;
+  /** Gives verdicts and writes the article. Runs once per story. */
   model: StructuredModel;
   search: EvidenceSearch;
 }

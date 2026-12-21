@@ -1,5 +1,5 @@
 import { toWesternDigits } from "../digits";
-import type { AiFailure, FactCheckAI } from "./ai";
+import type { AiFailure, AiResult, FactCheckAI, ResearchRequest, StructuredModel } from "./ai";
 import { checkSources, normalizeUrl } from "./origins";
 import { allowedDomains } from "./outlets";
 import { EXTRACT_SYSTEM, JUDGE_SYSTEM, extractPrompt, judgePrompt } from "./prompts";
@@ -11,16 +11,18 @@ import {
   type Extraction,
   type FactCheckReport,
   type FoundSource,
+  type OutsideResult,
   type SubmissionKind,
 } from "./types";
 import { DEFAULT_RULES, decideVerdicts, outsideCheck, type VerdictRules } from "./verdicts";
 
 /*
- * The automatic fact check for one account:
- *   1. pull out the claims and how the writer knows each one,
- *   2. search approved outlets for outside evidence,
- *   3. give each claim a verdict, then the account an outside-check result
- *      and a provisional story status.
+ * The automatic fact check, in two parts:
+ *   - readAccount: pull out one account's claims, how the writer knows each
+ *     one, and what event it is about. Runs for every account.
+ *   - checkClaims: search approved outlets for outside evidence and give each
+ *     claim a verdict. Runs once per story, on the claims its accounts share.
+ * checkAccount does both for a single account (the demo link).
  * The AI does the reading; the rules in verdicts.ts and status.ts decide.
  */
 
@@ -43,73 +45,65 @@ export type CheckOutcome =
   | { ok: true; report: FactCheckReport }
   | { ok: false; stage: "extract" | "research" | "judge"; reason: AiFailure };
 
-export async function checkAccount(
+/** Read one account: claims, kind, event and safety flags. No outside check. */
+export async function readAccount(
   account: AccountToCheck,
-  ai: FactCheckAI,
-  options: { rules?: VerdictRules; now?: Date } = {},
-): Promise<CheckOutcome> {
-  // 1. Claims.
-  const extracted = await ai.model.generate({
+  reader: StructuredModel,
+  options: { now?: Date } = {},
+): Promise<AiResult<FactCheckReport>> {
+  const extracted = await reader.generate({
     schema: ExtractionSchema,
     system: EXTRACT_SYSTEM,
     prompt: extractPrompt(account),
     effort: "medium",
   });
-  if (!extracted.ok) return { ok: false, stage: "extract", reason: extracted.reason };
+  if (!extracted.ok) return extracted;
   const extraction = extracted.value;
-
   const { claims, dropped } = traceClaims(extraction.claims, account.text);
-  const submissionKind = kindOf(claims);
-  const citedOutlets = [...new Set(claims.flatMap((c) => (c.basis === "reported" && c.attributedTo ? [c.attributedTo] : [])))];
-  const citedUrls = linksIn(account.text);
-  const needsEditor = extraction.safety.deaths_or_injuries || extraction.safety.names_private_individual;
 
-  const base = {
-    version: 1 as const,
-    checkedAt: (options.now ?? new Date()).toISOString(),
-    provider: ai.model.name === ai.search.name ? ai.model.name : `${ai.model.name} + ${ai.search.name}`,
-    language: extraction.language,
-    eventSummary: extraction.event_summary,
-    submissionKind,
-    citedOutlets,
-    citedUrls,
-    safety: extraction.safety,
-    claims,
-    droppedClaims: dropped,
+  return {
+    ok: true,
+    value: {
+      version: 1,
+      checkedAt: (options.now ?? new Date()).toISOString(),
+      provider: reader.name,
+      language: extraction.language,
+      eventSummary: extraction.event_summary,
+      submissionKind: kindOf(claims),
+      citedOutlets: [...new Set(claims.flatMap((c) => (c.basis === "reported" && c.attributedTo ? [c.attributedTo] : [])))],
+      citedUrls: linksIn(account.text),
+      safety: extraction.safety,
+      event: extraction.event,
+      claims,
+      droppedClaims: dropped,
+      sources: [],
+      verdicts: [],
+      outside: null,
+      provisionalStatus: null,
+      searches: 0,
+    },
   };
-  const status = (outside: FactCheckReport["outside"]["result"]) =>
-    storyStatus({
-      accounts: [{ contributorId: account.contributorId, kind: submissionKind, trust: account.trust ?? STATUS_RULES.newContributorTrust }],
-      consistency: null,
-      outside,
-      needsEditor,
-    });
+}
 
+/** Check a list of claims against approved outlets. */
+export async function checkClaims(
+  request: Omit<ResearchRequest, "allowedDomains">,
+  ai: Pick<FactCheckAI, "model" | "search">,
+  rules: VerdictRules = DEFAULT_RULES,
+): Promise<{ ok: true; value: OutsideResult } | { ok: false; stage: "research" | "judge"; reason: AiFailure }> {
+  const { claims } = request;
   if (claims.length === 0) {
     // Nothing checkable (for example only opinions): no search, no cost.
     const outside = { result: "no_coverage" as const, coreOrigins: [], needsCorrection: [] };
-    return {
-      ok: true,
-      report: { ...base, sources: [], verdicts: [], outside, provisionalStatus: status(outside.result), searches: 0 },
-    };
+    return { ok: true, value: { sources: [], verdicts: [], outside, searches: 0 } };
   }
 
-  // 2. Outside research, limited to approved outlets.
-  const research = await ai.search.research({
-    claims,
-    eventSummary: extraction.event_summary,
-    language: extraction.language,
-    approxPlace: account.approxPlace,
-    eventDate: account.eventDate,
-    submittedAt: account.submittedAt,
-    citedOutlets,
-    citedUrls,
-    allowedDomains: allowedDomains(),
-  });
+  // Outside research, limited to approved outlets.
+  const research = await ai.search.research({ ...request, allowedDomains: allowedDomains() });
   if (!research.ok) return { ok: false, stage: "research", reason: research.reason };
   const found = mergeSources(research.value.sources).slice(0, MAX_SOURCES);
 
-  // 3. Verdicts. Sources are numbered first so the judge can cite them by id;
+  // Verdicts. Sources are numbered first so the judge can cite them by id;
   // origins are then settled with the judge's view of who copied whom.
   const numbered = checkSources(found);
   const judged = await ai.model.generate({
@@ -121,18 +115,50 @@ export async function checkAccount(
   if (!judged.ok) return { ok: false, stage: "judge", reason: judged.reason };
 
   const sources = checkSources(found, new Map(judged.value.sources.map((s) => [s.id, s.origin])));
-  const verdicts = decideVerdicts(claims, sources, judged.value, options.rules ?? DEFAULT_RULES);
-  const outside = outsideCheck(claims, verdicts);
+  const verdicts = decideVerdicts(claims, sources, judged.value, rules);
+  return { ok: true, value: { sources, verdicts, outside: outsideCheck(claims, verdicts), searches: research.value.searches } };
+}
+
+/** Read one account and check it on its own, as if it were a whole story. */
+export async function checkAccount(
+  account: AccountToCheck,
+  ai: FactCheckAI,
+  options: { rules?: VerdictRules; now?: Date } = {},
+): Promise<CheckOutcome> {
+  const read = await readAccount(account, ai.reader, options);
+  if (!read.ok) return { ok: false, stage: "extract", reason: read.reason };
+  const report = read.value;
+
+  const checked = await checkClaims(
+    {
+      claims: report.claims,
+      eventSummary: report.eventSummary,
+      language: report.language,
+      approxPlace: account.approxPlace,
+      eventDate: account.eventDate,
+      submittedAt: account.submittedAt,
+      citedOutlets: report.citedOutlets,
+      citedUrls: report.citedUrls,
+    },
+    ai,
+    options.rules,
+  );
+  if (!checked.ok) return checked;
 
   return {
     ok: true,
     report: {
-      ...base,
-      sources,
-      verdicts,
-      outside,
-      provisionalStatus: status(outside.result),
-      searches: research.value.searches,
+      ...report,
+      ...checked.value,
+      provider: [...new Set([ai.reader.name, ai.model.name, ai.search.name])].join(" + "),
+      provisionalStatus: storyStatus({
+        accounts: [
+          { contributorId: account.contributorId, kind: report.submissionKind, trust: account.trust ?? STATUS_RULES.newContributorTrust },
+        ],
+        consistency: null,
+        outside: checked.value.outside.result,
+        needsEditor: report.safety.deaths_or_injuries || report.safety.names_private_individual,
+      }),
     },
   };
 }

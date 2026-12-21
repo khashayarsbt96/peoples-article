@@ -18,7 +18,7 @@ function safeHref(url: string): string | null {
   }
 }
 
-function SourceList({ verdict, sources, t }: { verdict: ClaimVerdict; sources: Map<string, CheckedSource>; t: T }) {
+export function SourceList({ verdict, sources, t }: { verdict: ClaimVerdict; sources: Map<string, CheckedSource>; t: T }) {
   const listed = [
     ...verdict.supportingSourceIds.map((id) => ({ id, against: false })),
     ...verdict.contradictingSourceIds.map((id) => ({ id, against: true })),
@@ -57,8 +57,10 @@ function SourceList({ verdict, sources, t }: { verdict: ClaimVerdict; sources: M
 }
 
 /**
- * The full result of the automatic fact check for one account. Shown to
- * editors, and to writers on the demo link only. Claims, notes and
+ * What the AI found in one account. Normally the account is only read here,
+ * and the news check happens once for its whole story; on the demo link a
+ * single account is also checked on its own. Shown to editors, and to writers
+ * on the demo link only. Claims, notes and
  * corrections are written by the AI in English; quotes are the account's own
  * words in its own language.
  */
@@ -68,24 +70,27 @@ export default function FactCheckView({ report, t, lang }: { report: FactCheckRe
   const sources = new Map(report.sources.map((s) => [s.id, s]));
   const verdicts = new Map(report.verdicts.map((v) => [v.claimId, v]));
   const status = report.provisionalStatus;
+  const outside = report.outside;
   const cited = [...report.citedOutlets, ...report.citedUrls];
   const safety = (Object.keys(t.safety) as (keyof T["safety"])[]).filter((k) => report.safety[k]);
 
   return (
     <div className="factcheck stack">
-      <section className="card stack">
-        <h3>{t.provisionalTitle}</h3>
-        <p>
-          <span className={`chip status-${status.status}`}>{t.statuses[status.status]}</span>
-        </p>
-        {status.reasons.length > 0 && (
-          <ul>
-            {status.reasons.map((r) => (
-              <li key={r}>{t.reasons[r as keyof T["reasons"]] ?? r}</li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {status && (
+        <section className="card stack">
+          <h3>{t.provisionalTitle}</h3>
+          <p>
+            <span className={`chip status-${status.status}`}>{t.statuses[status.status]}</span>
+          </p>
+          {status.reasons.length > 0 && (
+            <ul>
+              {status.reasons.map((r) => (
+                <li key={r}>{t.reasons[r as keyof T["reasons"]] ?? r}</li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="card stack">
         <h3>{t.kindTitle}</h3>
@@ -108,19 +113,21 @@ export default function FactCheckView({ report, t, lang }: { report: FactCheckRe
         )}
       </section>
 
-      <section className="card stack">
-        <h3>{t.outsideTitle}</h3>
-        <p>
-          <span className={`chip verdict-${report.outside.result}`}>{t.verdicts[report.outside.result]}</span>{" "}
-          {t.outsideExplain[report.outside.result]}
-        </p>
-        {report.outside.coreOrigins.length > 0 && (
+      {outside && (
+        <section className="card stack">
+          <h3>{t.outsideTitle}</h3>
           <p>
-            {t.origins} <strong dir="auto">{report.outside.coreOrigins.join(", ")}</strong>
+            <span className={`chip verdict-${outside.result}`}>{t.verdicts[outside.result]}</span>{" "}
+            {t.outsideExplain[outside.result]}
           </p>
-        )}
-        <p className="muted small">{t.copiesNote}</p>
-      </section>
+          {outside.coreOrigins.length > 0 && (
+            <p>
+              {t.origins} <strong dir="auto">{outside.coreOrigins.join(", ")}</strong>
+            </p>
+          )}
+          <p className="muted small">{t.copiesNote}</p>
+        </section>
+      )}
 
       <section className="card stack">
         <h3>{t.claimsTitle}</h3>
@@ -167,7 +174,7 @@ export default function FactCheckView({ report, t, lang }: { report: FactCheckRe
       </section>
 
       <p className="muted small">
-        {fill(t.footer, { provider: report.provider, date: checkedOn, searches: num.format(report.searches) })}
+        {fill(outside ? t.footer : t.footerRead, { provider: report.provider, date: checkedOn, searches: num.format(report.searches) })}
       </p>
     </div>
   );

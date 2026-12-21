@@ -54,7 +54,11 @@ export function effectiveWitnesses(accounts: StoryAccount[]): number {
 }
 
 export function storyStatus(input: StoryInput): StatusDecision {
-  const witnesses = effectiveWitnesses(input.accounts);
+  return statusFor(effectiveWitnesses(input.accounts), input);
+}
+
+/** The same rules for a story whose witnesses are already counted. */
+export function statusFor(witnesses: number, input: Omit<StoryInput, "accounts">): StatusDecision {
   const threshold = Math.max(STATUS_RULES.minWitnessThreshold, input.witnessThreshold ?? 0);
   const consistent = input.consistency !== null && input.consistency >= STATUS_RULES.minConsistency;
   const decide = (status: StatusDecision["status"], reasons: string[]): StatusDecision => ({

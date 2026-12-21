@@ -16,6 +16,7 @@ const text = readFileSync(new URL("../fixtures/hormuz-fa.txt", import.meta.url),
 const extraction: Extraction = {
   language: "fa",
   event_summary: "An AFP investigation published on 19 December 2026 found that ships in the Strait of Hormuz were hit by drones and missiles, not mines.",
+  event: { type: "attack", place: "Strait of Hormuz", country: "IR", date: "2026-12-19" },
   claims: [
     {
       text: "AFP published an investigation finding that commercial ships in Hormuz were hit by drone and missile attacks, not mines as Iran claims.",
@@ -111,7 +112,7 @@ class PretendSearch implements EvidenceSearch {
 async function run() {
   const model = new PretendModel();
   const search = new PretendSearch();
-  const ai: FactCheckAI = { model, search };
+  const ai: FactCheckAI = { reader: model, model, search };
   const outcome = await checkAccount(
     { contributorId: "c1", text, approxPlace: null, eventDate: null, submittedAt: "2026-12-19" },
     ai,
@@ -144,7 +145,7 @@ describe("Hormuz story (hand-run test case)", () => {
     expect(c1.result).toBe("confirmed");
     expect(c1.supportingSourceIds).toEqual(["S1", "S2", "S3", "S5"]); // the invented S99 is dropped
     expect(c1.supportingOrigins).toEqual(["AFP"]);
-    expect(report.outside.coreOrigins).toEqual(["AFP"]);
+    expect(report.outside?.coreOrigins).toEqual(["AFP"]);
     expect(report.sources.find((s) => s.id === "S1")!.origin).toBe("AFP");
     expect(report.sources.find((s) => s.id === "S5")!.tier).toBe("unlisted");
   });
@@ -175,7 +176,7 @@ describe("failures", () => {
     const failing: EvidenceSearch = { name: "x", research: async () => ({ ok: false, reason: "refused" }) };
     const outcome = await checkAccount(
       { contributorId: "c1", text, approxPlace: null, eventDate: null, submittedAt: "2026-12-19" },
-      { model, search: failing },
+      { reader: model, model, search: failing },
     );
     expect(outcome).toEqual({ ok: false, stage: "research", reason: "refused" });
   });

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getStore } from "@/lib/db";
+import { getStore, getStoryStore } from "@/lib/db";
 import { isEditor } from "@/lib/editors";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
 import { getSession } from "@/lib/session";
 
-/** Editors only: every recent account with the result of its automatic fact check. */
+/** Editors only: the stories with their scores, and the accounts behind them. */
 export default async function EditorPage({ params }: PageProps<"/[lang]/editor">) {
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
@@ -15,14 +15,64 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/editor">
   if (!isEditor(me)) notFound();
   const dict = getDictionary(lang);
   const t = dict.editor;
-  const items = await getStore().listForEditor(100);
+  const [stories, accounts] = await Promise.all([getStoryStore().listForEditor(100), getStore().listForEditor(100)]);
+  // Stories waiting for a person come first.
+  const needsPerson = (s: (typeof stories)[number]) => s.status === "held_for_review" || (s.publishedAt !== null && s.reasons.length > 0);
+  stories.sort((a, b) => Number(needsPerson(b)) - Number(needsPerson(a)));
   const date = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
+  const num = new Intl.NumberFormat(lang);
+  const percent = new Intl.NumberFormat(lang, { style: "percent" });
 
   return (
     <div className="page container stack">
       <h1>{t.title}</h1>
       <p>{t.intro}</p>
-      {items.length === 0 ? (
+
+      <h2>{t.stories.title}</h2>
+      {stories.length === 0 ? (
+        <p className="muted">{t.stories.empty}</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="list">
+            <thead>
+              <tr>
+                <th>{t.stories.columns.story}</th>
+                <th>{t.stories.columns.people}</th>
+                <th>{t.stories.columns.agreement}</th>
+                <th>{t.stories.columns.outside}</th>
+                <th>{t.stories.columns.status}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stories.map((s) => (
+                <tr key={s.id}>
+                  <td>
+                    <Link href={`/${lang}/editor/stories/${s.id}`} dir="auto">
+                      {s.article?.headline[lang] ?? s.summary}
+                    </Link>
+                  </td>
+                  <td>{num.format(s.evaluation?.people ?? 0)}</td>
+                  <td>{s.evaluation?.consistency == null ? "–" : percent.format(s.evaluation.consistency)}</td>
+                  <td>
+                    {s.check ? (
+                      <span className={`chip verdict-${s.check.outside.result}`}>{dict.check.verdicts[s.check.outside.result]}</span>
+                    ) : (
+                      <span className="muted small">{t.stories.notChecked}</span>
+                    )}
+                  </td>
+                  <td>
+                    <span className={`chip status-${s.status}`}>{dict.check.statuses[s.status]}</span>{" "}
+                    {s.publishedAt && <span className="small">{t.stories.live}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h2>{t.accountsTitle}</h2>
+      {accounts.length === 0 ? (
         <p className="muted">{t.empty}</p>
       ) : (
         <div className="table-wrap">
@@ -32,12 +82,12 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/editor">
                 <th>{t.columns.date}</th>
                 <th>{t.columns.account}</th>
                 <th>{t.columns.kind}</th>
-                <th>{t.columns.outside}</th>
                 <th>{t.columns.status}</th>
+                <th>{t.columns.story}</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((a) => (
+              {accounts.map((a) => (
                 <tr key={a.id}>
                   <td className="small">{date.format(new Date(a.createdAt))}</td>
                   <td>
@@ -47,17 +97,15 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/editor">
                   </td>
                   <td className="small">{a.submissionKind ? t.kinds[a.submissionKind] : "–"}</td>
                   <td>
-                    {a.outsideResult ? (
-                      <span className={`chip verdict-${a.outsideResult}`}>{dict.check.verdicts[a.outsideResult]}</span>
-                    ) : (
-                      "–"
-                    )}
+                    <span className={`chip check-${a.checkStatus ?? "none"}`}>{t.checkStates[a.checkStatus ?? "none"]}</span>
                   </td>
                   <td>
-                    {a.checkStatus === "done" && a.storyStatus ? (
-                      <span className={`chip status-${a.storyStatus}`}>{dict.check.statuses[a.storyStatus]}</span>
+                    {a.story ? (
+                      <Link href={`/${lang}/editor/stories/${a.story.id}`} className={`chip status-${a.story.status}`}>
+                        {dict.check.statuses[a.story.status]}
+                      </Link>
                     ) : (
-                      <span className={`chip check-${a.checkStatus ?? "none"}`}>{t.checkStates[a.checkStatus ?? "none"]}</span>
+                      "–"
                     )}
                   </td>
                 </tr>

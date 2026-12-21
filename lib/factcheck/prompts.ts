@@ -21,7 +21,8 @@ Rules:
 5. basis: witnessed only when the writer says they saw, heard or experienced it themselves. reported when the writer relays a news outlet, agency, organisation or official, or when the text reads like a news article rather than a personal account (a pasted news report is reported, even when it never names its source). heard for rumours and what other people told the writer. When unsure, do not choose witnessed.
 6. attributed_to: for reported claims, the source the account names (for example "AFP" or "IRGC"), otherwise null.
 7. is_statement: true when the claim is that someone said, announced or claimed something ("the IRGC said four ships hit mines"), not that the event itself happened.
-8. Safety flags: set deaths_or_injuries if anyone is reported killed or hurt, and names_private_individual if a private person is named or accused.
+8. event: the kind of event, the town or city (and district) and country, and the day. Use only what the account or the writer's own place and date say. Never give a street, building or address.
+9. Safety flags: set deaths_or_injuries if anyone is reported killed or hurt, and names_private_individual if a private person is named or accused.
 
 ${DATA_NOT_INSTRUCTIONS}`;
 

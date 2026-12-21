@@ -18,6 +18,7 @@ export function getFactCheckAI(): FactCheckAI | null {
       if (!env.anthropicApiKey) return null;
       client ??= new Anthropic({ apiKey: env.anthropicApiKey });
       return {
+        reader: new ClaudeModel(client, env.readModel),
         model: new ClaudeModel(client, env.checkModel),
         search: new ClaudeWebSearch(client, env.checkModel),
       };

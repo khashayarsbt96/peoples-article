@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { env, isProduction } from "./env";
 import type { AccountToCheck } from "./factcheck/pipeline";
-import type { CheckState, FactCheckReport, StoryStatus, SubmissionKind, VerdictResult } from "./factcheck/types";
+import type { CheckState, FactCheckReport, SubmissionKind } from "./factcheck/types";
 import type { Locale, PilotCountry } from "./i18n/config";
+import { addExamples } from "./stories/example";
+import { MemoryStoryStore, SupabaseStoryStore, type StoryStore } from "./stories/store";
+import type { StoryState } from "./stories/types";
 
 export interface NewAccount {
   contributorId: string;
@@ -39,6 +42,13 @@ export interface CheckToRun {
   account: AccountToCheck;
 }
 
+/** The story an account belongs to, as far as lists need it. */
+export interface AccountStory {
+  id: string;
+  status: StoryState;
+  live: boolean;
+}
+
 /** One of the writer's own accounts, for their "Your accounts" page. */
 export interface MyAccount {
   id: string;
@@ -47,7 +57,8 @@ export interface MyAccount {
   /** The start of the approved text, for accounts saved without a headline. */
   preview: string;
   checkStatus: CheckState | null;
-  storyStatus: StoryStatus | null;
+  submissionKind: SubmissionKind | null;
+  story: AccountStory | null;
 }
 
 /** A row of the editor list. */
@@ -59,8 +70,7 @@ export interface EditorListItem {
   preview: string;
   checkStatus: CheckState | null;
   submissionKind: SubmissionKind | null;
-  outsideResult: VerdictResult | null;
-  storyStatus: StoryStatus | null;
+  story: AccountStory | null;
 }
 
 /** Everything an editor sees about one account. */
@@ -119,8 +129,8 @@ function checkRow(accountId: string, u: CheckUpdate) {
     attempts: u.attempts,
     provider: u.provider ?? null,
     submission_kind: u.report?.submissionKind ?? null,
-    outside_result: u.report?.outside.result ?? null,
-    story_status: u.report?.provisionalStatus.status ?? null,
+    outside_result: u.report?.outside?.result ?? null,
+    story_status: u.report?.provisionalStatus?.status ?? null,
     report: u.report ?? null,
     error: u.error ? u.error.slice(0, 200) : null,
     updated_at: new Date().toISOString(),
@@ -133,6 +143,15 @@ function one<T>(value: T | T[] | null | undefined): T | null {
 }
 
 type Row = Record<string, unknown>;
+
+const STORY_COLUMNS = "story_accounts(stories(id, status, published_at))";
+
+function accountStory(row: Row): AccountStory | null {
+  const link = one(row.story_accounts as Row | Row[] | null);
+  const story = one((link?.stories ?? null) as Row | Row[] | null);
+  if (!story) return null;
+  return { id: story.id as string, status: story.status as StoryState, live: story.published_at !== null };
+}
 
 class SupabaseStore implements Store {
   constructor(private sb: SupabaseClient) {}
@@ -205,7 +224,7 @@ class SupabaseStore implements Store {
   async listMyAccounts(contributorId: string, limit: number) {
     const { data, error } = await this.sb
       .from("accounts")
-      .select("id, created_at, approved_title, approved_text, fact_checks(status, story_status)")
+      .select(`id, created_at, approved_title, approved_text, fact_checks(status, submission_kind), ${STORY_COLUMNS}`)
       .eq("contributor_id", contributorId)
       .neq("status", "withdrawn")
       .order("created_at", { ascending: false })
@@ -219,7 +238,8 @@ class SupabaseStore implements Store {
         title: (row.approved_title as string | null) ?? null,
         preview: previewOf(row.approved_text as string),
         checkStatus: (check?.status as CheckState | undefined) ?? null,
-        storyStatus: (check?.story_status as StoryStatus | null | undefined) ?? null,
+        submissionKind: (check?.submission_kind as SubmissionKind | null | undefined) ?? null,
+        story: accountStory(row),
       };
     });
   }
@@ -228,7 +248,7 @@ class SupabaseStore implements Store {
     const { data, error } = await this.sb
       .from("accounts")
       .select(
-        "id, created_at, country, approved_title, approved_text, fact_checks(status, submission_kind, outside_result, story_status)",
+        `id, created_at, country, approved_title, approved_text, fact_checks(status, submission_kind), ${STORY_COLUMNS}`,
       )
       .neq("status", "withdrawn")
       .order("created_at", { ascending: false })
@@ -244,8 +264,7 @@ class SupabaseStore implements Store {
         preview: previewOf(row.approved_text as string),
         checkStatus: (check?.status as CheckState | undefined) ?? null,
         submissionKind: (check?.submission_kind as SubmissionKind | null | undefined) ?? null,
-        outsideResult: (check?.outside_result as VerdictResult | null | undefined) ?? null,
-        storyStatus: (check?.story_status as StoryStatus | null | undefined) ?? null,
+        story: accountStory(row),
       };
     });
   }
@@ -291,18 +310,30 @@ class SupabaseStore implements Store {
 }
 
 /** Development-only store that forgets everything on restart. */
-class MemoryStore implements Store {
+export class MemoryStore implements Store {
   private contributors = new Map<string, string>();
-  private accounts = new Map<string, NewAccount & { createdAt: string }>();
-  private checks = new Map<string, ReturnType<typeof checkRow>>();
+  private joined = new Map<string, string>();
+  readonly accounts = new Map<string, NewAccount & { createdAt: string }>();
+  readonly checks = new Map<string, ReturnType<typeof checkRow> & { created_at: string }>();
+  readonly stories = new MemoryStoryStore({
+    accounts: this.accounts,
+    checks: this.checks,
+    contributorSince: (id) => this.joined.get(id) ?? new Date(0).toISOString(),
+  });
 
   async upsertContributor(phoneHash: string) {
     let id = this.contributors.get(phoneHash);
     if (!id) {
       id = randomUUID();
       this.contributors.set(phoneHash, id);
+      this.joined.set(id, new Date().toISOString());
     }
     return id;
+  }
+
+  private storyOf(accountId: string): AccountStory | null {
+    const story = this.stories.stories.get(this.stories.placed.get(accountId)?.storyId ?? "");
+    return story ? { id: story.id, status: story.status, live: story.publishedAt !== null } : null;
   }
 
   async saveAccount(a: NewAccount) {
@@ -312,7 +343,8 @@ class MemoryStore implements Store {
   }
 
   async saveCheck(accountId: string, update: CheckUpdate) {
-    this.checks.set(accountId, checkRow(accountId, update));
+    const row = checkRow(accountId, update);
+    this.checks.set(accountId, { ...row, created_at: this.checks.get(accountId)?.created_at ?? row.updated_at });
   }
 
   async listChecksToRun(limit: number) {
@@ -352,7 +384,8 @@ class MemoryStore implements Store {
           title: a.approvedTitle,
           preview: previewOf(a.approvedText),
           checkStatus: check?.status ?? null,
-          storyStatus: check?.story_status ?? null,
+          submissionKind: check?.submission_kind ?? null,
+          story: this.storyOf(id),
         };
       });
   }
@@ -370,8 +403,7 @@ class MemoryStore implements Store {
           preview: previewOf(a.approvedText),
           checkStatus: check?.status ?? null,
           submissionKind: check?.submission_kind ?? null,
-          outsideResult: check?.outside_result ?? null,
-          storyStatus: check?.story_status ?? null,
+          story: this.storyOf(id),
         };
       });
   }
@@ -406,32 +438,52 @@ class MemoryStore implements Store {
   }
 }
 
-let store: Store | null = null;
+interface Stores {
+  accounts: Store;
+  stories: StoryStore;
+}
+
+let stores: Stores | null = null;
 
 /**
  * Pages and API routes can be bundled separately, each with its own copy of
  * this module, so the in-memory store is kept on globalThis to be shared.
  */
 const shared = globalThis as typeof globalThis & { __peoplesArticleMemoryStore?: MemoryStore };
-const memoryStore = () => (shared.__peoplesArticleMemoryStore ??= new MemoryStore());
+
+function newMemoryStore(): MemoryStore {
+  const memory = new MemoryStore();
+  if (env.demoMode) addExamples(memory);
+  return memory;
+}
+const memoryStore = () => (shared.__peoplesArticleMemoryStore ??= newMemoryStore());
+
+function inMemory(): Stores {
+  const memory = memoryStore();
+  return { accounts: memory, stories: memory.stories };
+}
+
+function open(): Stores {
+  // Demo links never touch a real database, even if one is configured.
+  if (env.demoMode) return inMemory();
+  if (env.supabaseUrl && env.supabaseServiceRoleKey) {
+    // Service role key is server-only. Row Level Security blocks every other key.
+    const sb = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    return { accounts: new SupabaseStore(sb), stories: new SupabaseStoryStore(sb) };
+  }
+  if (!isProduction) {
+    console.warn("db: Supabase not configured, using in-memory store (development only)");
+    return inMemory();
+  }
+  throw new Error("db: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production");
+}
 
 export function getStore(): Store {
-  if (store) return store;
-  if (env.demoMode) {
-    // Demo links never touch a real database, even if one is configured.
-    store = memoryStore();
-  } else if (env.supabaseUrl && env.supabaseServiceRoleKey) {
-    // Service role key is server-only. Row Level Security blocks every other key.
-    store = new SupabaseStore(
-      createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      }),
-    );
-  } else if (!isProduction) {
-    console.warn("db: Supabase not configured, using in-memory store (development only)");
-    store = memoryStore();
-  } else {
-    throw new Error("db: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production");
-  }
-  return store;
+  return (stores ??= open()).accounts;
+}
+
+export function getStoryStore(): StoryStore {
+  return (stores ??= open()).stories;
 }

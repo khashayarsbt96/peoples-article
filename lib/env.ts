@@ -28,8 +28,12 @@ export const env = {
 
   /** Which AI runs the automatic fact check. Only "claude" exists today. */
   factCheckProvider: read("FACTCHECK_PROVIDER") ?? "claude",
-  /** Model for claims, outside research and verdicts. */
+  /** Model that reads and compares accounts. Runs for every account, so it is a cheaper one. */
+  readModel: read("CLAUDE_READ_MODEL") ?? "claude-sonnet-5-6",
+  /** Model for outside research, verdicts and the published article. Runs once per story. */
   checkModel: read("CLAUDE_CHECK_MODEL") ?? "claude-opus-5-5",
+  /** Most news checks started in any 24 hours, across all stories. The main cost control. */
+  maxNewsChecksPerDay: Number(read("MAX_NEWS_CHECKS_PER_DAY") ?? 10) || 0,
   /** Vercel sends this as a bearer token on scheduled (cron) calls. */
   cronSecret: read("CRON_SECRET"),
 

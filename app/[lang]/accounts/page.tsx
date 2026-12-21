@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getStore } from "@/lib/db";
 import { env } from "@/lib/env";
@@ -8,8 +9,8 @@ import { getSession } from "@/lib/session";
 
 /**
  * The writer's own accounts with a plain status each. On purpose this shows
- * no claim verdicts or sources (Khashayar, 19 December 2026): only editors
- * see those, so the check can't be used to tune a story until it passes.
+ * no claim verdicts, sources or scores (Khashayar, 19 December 2026): only
+ * editors see those, so the check can't be used to tune a story until it passes.
  */
 export default async function AccountsPage({ params }: PageProps<"/[lang]/accounts">) {
   const { lang } = await params;
@@ -30,7 +31,7 @@ export default async function AccountsPage({ params }: PageProps<"/[lang]/accoun
       ) : (
         <ul className="account-list">
           {accounts.map((a) => {
-            const status = writerStatus(a.checkStatus, a.storyStatus);
+            const status = writerStatus(a);
             return (
               <li key={a.id} className="card stack">
                 <div className="row">
@@ -43,7 +44,10 @@ export default async function AccountsPage({ params }: PageProps<"/[lang]/accoun
                 <p className="muted small" dir="auto">
                   {a.preview}
                 </p>
-                <p className="small">{t.statusHelp[status]}</p>
+                <p className="small">
+                  {t.statusHelp[status]}{" "}
+                  {status === "published" && a.story && <Link href={`/${lang}/stories/${a.story.id}`}>{t.readStory}</Link>}
+                </p>
               </li>
             );
           })}

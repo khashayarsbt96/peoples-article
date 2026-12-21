@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
+import PublishedStories from "./PublishedStories";
 
-/** Shared layout for the Fake news, On review and Latest pages. Stories arrive in a later step. */
+/** Shared layout for the Fake news, On review and Latest pages. Only Latest has stories so far. */
 export default async function StoryListPage({
   params,
   page,
@@ -19,7 +20,7 @@ export default async function StoryListPage({
     <div className="page container">
       <h1>{t.nav[page]}</h1>
       <p className="muted">{intro}</p>
-      <p className="empty">{t.pages.nothingYet}</p>
+      {page === "latest" ? <PublishedStories lang={lang} limit={50} /> : <p className="empty">{t.pages.nothingYet}</p>}
     </div>
   );
 }

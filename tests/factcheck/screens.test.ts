@@ -1,17 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writerStatus } from "@/lib/factcheck/writerStatus";
-import type { FactCheckReport, StoryStatus } from "@/lib/factcheck/types";
+import type { AccountStory } from "@/lib/db";
+import type { CheckState, FactCheckReport, StoryStatus, SubmissionKind } from "@/lib/factcheck/types";
 
 describe("what writers see", () => {
-  it("shows only a plain status, never the verdicts", () => {
-    expect(writerStatus(null, null)).toBe("received");
-    expect(writerStatus("pending", null)).toBe("received");
-    expect(writerStatus("failed", null)).toBe("received");
-    expect(writerStatus("not_configured", null)).toBe("received");
-    expect(writerStatus("done", "gathering")).toBe("comparing");
-    // Not public until stories are grouped and an editor publishes them.
-    expect(writerStatus("done", "verified")).toBe("comparing");
-    expect(writerStatus("done", "held_for_review")).toBe("held");
+  it("shows only a plain status, never the verdicts or scores", () => {
+    const seen = (checkStatus: CheckState | null, story: AccountStory | null = null, submissionKind: SubmissionKind = "first_hand") =>
+      writerStatus({ checkStatus, submissionKind, story });
+    const story = (status: AccountStory["status"], live = false): AccountStory => ({ id: "s", status, live });
+    expect(seen(null)).toBe("received");
+    expect(seen("pending")).toBe("received");
+    expect(seen("failed")).toBe("received");
+    expect(seen("not_configured")).toBe("received");
+    expect(seen("done")).toBe("comparing");
+    expect(seen("done", null, "hearsay")).toBe("background");
+    expect(seen("done", story("gathering"))).toBe("comparing");
+    // Passed the rules, but not public until its article is out.
+    expect(seen("done", story("verified"))).toBe("comparing");
+    expect(seen("done", story("verified", true))).toBe("published");
+    expect(seen("done", story("held_for_review"))).toBe("held");
+    expect(seen("done", story("not_published"))).toBe("not_published");
   });
 });
 
@@ -58,6 +66,7 @@ function report(status: StoryStatus): FactCheckReport {
     citedOutlets: [],
     citedUrls: [],
     safety: { deaths_or_injuries: false, names_private_individual: false },
+    event: { type: "other", place: null, country: "IR", date: null },
     claims: [],
     droppedClaims: 0,
     sources: [],
@@ -91,17 +100,17 @@ describe("account lists (in-memory store)", () => {
 
     const mine = await store.listMyAccounts("me", 10);
     expect(mine.map((a) => a.id)).toEqual([second, first]);
-    expect(mine[0]).toMatchObject({ title: "Title", preview: "short", checkStatus: "done", storyStatus: "held_for_review" });
+    expect(mine[0]).toMatchObject({ title: "Title", preview: "short", checkStatus: "done", submissionKind: "news_report", story: null });
     expect(mine[1].preview.length).toBeLessThan(150);
-    expect(mine[1]).toMatchObject({ title: null, checkStatus: null, storyStatus: null });
+    expect(mine[1]).toMatchObject({ title: null, checkStatus: null, story: null });
 
     const all = await store.listForEditor(10);
     expect(all.map((a) => a.id)).toContain(theirs);
-    expect(all.find((a) => a.id === second)).toMatchObject({ submissionKind: "news_report", outsideResult: "confirmed" });
+    expect(all.find((a) => a.id === second)).toMatchObject({ submissionKind: "news_report", checkStatus: "done" });
 
     const one = await store.getForEditor(second);
     expect(one?.contributorId).toBe("me");
-    expect(one?.check?.report?.outside.coreOrigins).toEqual(["AFP"]);
+    expect(one?.check?.report?.outside?.coreOrigins).toEqual(["AFP"]);
     expect(await store.getForEditor("not-there")).toBeNull();
   });
 });
