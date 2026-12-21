@@ -26,6 +26,26 @@ export const env = {
   anthropicApiKey: read("ANTHROPIC_API_KEY"),
   polishModel: read("CLAUDE_POLISH_MODEL") ?? "claude-sonnet-5-5",
 
+  /** Which AI runs the automatic fact check. Only "claude" exists today. */
+  factCheckProvider: read("FACTCHECK_PROVIDER") ?? "claude",
+  /** Model that reads and compares accounts. Runs for every account, so it is a cheaper one. */
+  readModel: read("CLAUDE_READ_MODEL") ?? "claude-sonnet-5-6",
+  /** Model for outside research, verdicts and the published article. Runs once per story. */
+  checkModel: read("CLAUDE_CHECK_MODEL") ?? "claude-opus-5-5",
+  /** Most news checks started in any 24 hours, across all stories. The main cost control. */
+  maxNewsChecksPerDay: Number(read("MAX_NEWS_CHECKS_PER_DAY") ?? 10) || 0,
+  /** Vercel sends this as a bearer token on scheduled (cron) calls. */
+  cronSecret: read("CRON_SECRET"),
+
+  /**
+   * Contributor ids allowed to open the editor screens, separated by commas.
+   * Each person finds their own id at the bottom of their "Your accounts" page.
+   */
+  editorIds: (read("EDITOR_IDS") ?? "")
+    .split(",")
+    .map((id) => id.trim().toLowerCase())
+    .filter(Boolean),
+
   /**
    * Demo mode, for a test link that runs with no other keys: no SMS (code
    * 000000), an in-memory database that keeps nothing, and a placeholder draft

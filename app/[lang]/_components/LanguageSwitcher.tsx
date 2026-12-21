@@ -14,7 +14,7 @@ export default function LanguageSwitcher({ current, label }: { current: Locale; 
   }
 
   return (
-    <select aria-label={label} value={current} onChange={(e) => change(e.target.value)}>
+    <select className="language" aria-label={label} value={current} onChange={(e) => change(e.target.value)}>
       {locales.map((l) => (
         <option key={l} value={l} lang={l}>
           {localeInfo[l].name}

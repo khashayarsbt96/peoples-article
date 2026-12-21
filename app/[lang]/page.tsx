@@ -1,31 +1,28 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { env } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
+import { getSession } from "@/lib/session";
+import PublishedStories from "./_components/PublishedStories";
+import WriteChat from "./_components/WriteChat";
 
 export default async function Home({ params }: PageProps<"/[lang]">) {
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
-  const t = getDictionary(lang).home;
+  const t = getDictionary(lang);
+  const signedIn = (await getSession()) !== null;
 
   return (
-    <div className="stack">
-      <h1>{t.headline}</h1>
-      <p className="lead">{t.intro}</p>
-      <p className="muted">{t.pilot}</p>
-      <p>
-        <Link href={`/${lang}/write`} className="button">
-          {t.cta}
-        </Link>
-      </p>
-      <section className="card">
-        <h2>{t.privacyTitle}</h2>
-        <ul>
-          <li>{t.privacy1}</li>
-          <li>{t.privacy2}</li>
-          <li>{t.privacy3}</li>
-        </ul>
+    <>
+      <section className="hero container">
+        <p className="hero-prompt">{t.write.botWelcome}</p>
+        <WriteChat lang={lang} t={t.write} demoNotice={t.demo.draftNotice} signedIn={signedIn} demoCheck={env.demoMode} checkT={t.check} />
       </section>
-    </div>
+
+      <section className="published container" aria-labelledby="published-title">
+        <h2 id="published-title">{t.published.title}</h2>
+        <PublishedStories lang={lang} limit={5} />
+      </section>
+    </>
   );
 }
