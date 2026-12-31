@@ -1,6 +1,6 @@
 # People's Article
 
-A browser app where ordinary people write first-hand accounts of what is happening around them (war, protests, strikes, politics, the economy). An AI assistant turns each account into a clear article draft that the writer approves, and accounts about the same event are later compared and validated before anything is published.
+A browser app where ordinary people write first-hand accounts of what is happening around them (war, protests, strikes, politics, the economy). An AI assistant turns each account into a clear article draft that the writer approves, and accounts about the same event are compared, checked against the news, and published as one story when enough people agree.
 
 **Pilot:** Israel and Iran. **Languages:** Hebrew, Persian (Farsi), English, with right-to-left layout.
 
@@ -11,7 +11,12 @@ A browser app where ordinary people write first-hand accounts of what is happeni
 - The writing screen: the writer types an account (optional country, rough place, date), the assistant (Claude) rewrites it in article style in the same language, lists anything unclear instead of guessing, and the writer edits and approves before it is saved. They can also keep their original text.
 - "Never add facts" is enforced twice: by the assistant's instructions, and by a deterministic check that flags any number in the draft that was not in the original.
 
-Not yet built (next steps in the plan): claim extraction, grouping into stories, the editor screen, the public story page.
+- **Comparing accounts and publishing** (see below): accounts of the same event become one story. When enough people agree and the news has been checked, the AI writes the article and it goes on the site by itself.
+- **Published stories** (home page, `/[lang]/latest`, `/[lang]/stories/[id]`): the article in all three languages, how many people reported it, what news sources say, and a log of changes. Never anything about the writers.
+- **Your accounts** (`/[lang]/accounts`): each writer sees their own accounts with a plain status only (received, being compared, waiting for an editor, published). No scores, verdicts or sources, so the check can't be used to tune a story until it passes.
+- **Editor screens** (`/[lang]/editor`): every story with its score, points, news check and article, buttons to publish it or take it down, and every account. Only the people listed in `EDITOR_IDS` can open them.
+
+Not yet built: the *On review* and *Fake news* pages (they are empty), merging or splitting stories by hand, and pictures.
 
 ## Running locally
 
@@ -28,9 +33,43 @@ npm test          # unit tests
 npm run build     # production build and type check
 ```
 
+## From accounts to a published story
+
+Runs by itself in the background after each account is saved ([app/api/accounts/route.ts](app/api/accounts/route.ts)), following the [validation design](https://claude.ai/artifact/E6GU5AMsn4QzffVx14aRio). The AI reads, compares, searches and writes; plain code counts people and decides the status.
+
+1. **Read** ([pipeline.ts](lib/factcheck/pipeline.ts)). The AI lists the checkable claims in the writer's *original* text (not the polished draft), each with a short exact quote, a role (core or detail) and how the writer knows it: *witnessed*, *reported* or *heard*. A claim whose quote cannot be found in the text is dropped. It also notes the kind of event, the town and the day.
+2. **Compare** ([match.ts](lib/stories/match.ts)). Code finds the stories within two days in the same country; the AI says which one, if any, is the same event, and for each claim whether the account supports it, differs on a detail or contradicts it. With no match the account starts a new story. Accounts are placed one at a time, so two people writing at the same moment don't start two stories.
+3. **Score** ([score.ts](lib/stories/score.ts)). People are counted, not accounts: a second account by the same person, or a copied text, adds nothing. A new contributor weighs 0.2 and gains weight with each earlier story the news confirmed. Agreement is measured on the main claims. Many brand-new people within a few minutes is a *spike* and is held.
+4. **News check** ([claude.ts](lib/factcheck/claude.ts), [verdicts.ts](lib/factcheck/verdicts.ts)). Once enough people agree, Claude searches the approved outlets in [outlets.ts](lib/factcheck/outlets.ts) (a starter list to review) for the claims several people share. The AI proposes Confirmed, Partial, No coverage or Contradicted per claim; code keeps only sources that really were found and are on the list, and applies the rules (state media counts only for what officials said, and so on).
+5. **Publish** ([decide.ts](lib/stories/decide.ts), [article.ts](lib/stories/article.ts)). The AI writes the article from the shared points only, in all three languages. A number that no account gave gets one rewrite; if it is still there, the story waits for an editor.
+
+| Status | When |
+|---|---|
+| Gathering | Not enough people yet, or they share too little |
+| Verified (published) | 15 new people (weight 3), at least 70% agreement, and the news confirms it |
+| Witness-corroborated (published, labelled "Not yet confirmed by any outside source") | 30 new people (weight 6), at least 70% agreement, and the news has nothing or only part of it |
+| Held for review | Someone was hurt or killed, a private person is named, agreement is under 50%, the news says otherwise, or a spike |
+
+The thresholds are in `STATUS_RULES` ([status.ts](lib/factcheck/status.ts)) and `STORY_RULES` ([score.ts](lib/stories/score.ts)). An editor can publish by hand from 3 people who agree on a main claim; the news check still runs first. A published story stays up when trouble appears later, so that a flood of false accounts can't remove a true story; it is flagged for an editor, who can take it down.
+
+Two fixes from the first hand-run test (the Hormuz story, kept as a test case in [tests/factcheck/hormuz.test.ts](tests/factcheck/hormuz.test.ts)):
+
+- **A pasted news report is not a witness.** If the writer witnessed none of the claims, the account is a *news report* (or *hearsay*) and adds nothing to the witness count. The outlets and links it names are passed to the research step as leads to look up; the pasted text itself is never evidence.
+- **Copies count once.** Every source is traced to its origin: the news agency it reprints (spotted by the AI and by agency names in English, Persian and Hebrew, such as "(AFP)" or "خبرگزاری فرانسه"), otherwise the outlet itself. Confirmation counts independent origins, so four reprints of one AFP story count as one.
+
+**When it runs.** Right after saving, for up to 10 accounts per person per day. A scheduled job ([app/api/cron/factcheck/route.ts](app/api/cron/factcheck/route.ts), daily in [vercel.json](vercel.json)) catches up: accounts that failed or were saved before an AI key was set, news checks to repeat (24 hours after one that didn't confirm the story, at most 4 per story), and articles still to be written. It needs `CRON_SECRET`.
+
+**Cost.** Reading and comparing run for every account, on a cheaper model. The expensive part, the news check, runs once per story and only after enough people agree. Rough estimates, not measured yet: $0.02 to $0.04 per account, $0.50 to $1.50 per news check, $0.05 to $0.10 per article. `MAX_NEWS_CHECKS_PER_DAY` (default 10) caps the checks; set a monthly spending limit in the Claude Console as well.
+
+**Who sees what.** Writers see only a plain status on their "Your accounts" page ([lib/factcheck/writerStatus.ts](lib/factcheck/writerStatus.ts)). Readers see the article, the number of people, the news sources and the change log ([lib/stories/public.ts](lib/stories/public.ts)). Editors see everything on the editor screens. To make someone an editor, they sign in, copy the private ID shown at the bottom of their "Your accounts" page, and you add it to `EDITOR_IDS` in Vercel (several IDs separated by commas), then redeploy.
+
+**Swapping the AI.** The app only needs the interfaces in [ai.ts](lib/factcheck/ai.ts): a model that returns JSON matching a schema, and a search that returns notes plus sources. To use a self-hosted open model later, implement both (the search on top of a news search service) and return them from [provider.ts](lib/factcheck/provider.ts); prompts, rules and tests stay the same. The tests already run the whole pipeline on a pretend provider.
+
 ## Demo link (no keys needed)
 
-To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
+To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. It starts with three made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): one published, one waiting for an editor, one still gathering. If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
+
+With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the writer waits (1 to 3 minutes) and shows the full claim-by-claim result under the saved account ([app/api/factcheck/preview/route.ts](app/api/factcheck/preview/route.ts)), so the check can be tried out. Everyone signed in on the demo link can open the editor screens. The demo allows 5 checks per person per hour and 30 per server per day, since each one costs money. Accounts are kept in memory only and can disappear at any time.
 
 Never set `DEMO_MODE` on the real site: anyone can sign in with any number.
 
@@ -43,10 +82,16 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 | `SESSION_SECRET`, `PHONE_HASH_PEPPER` | Generate each with `openssl rand -base64 48`. Back up the pepper: changing it gives every contributor a new identity. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Twilio console → Verify → create a service |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API |
-| `ANTHROPIC_API_KEY` | console.anthropic.com → API keys |
+| `ANTHROPIC_API_KEY` | Claude Console (platform.claude.com) → API keys. Used for the writing assistant and the fact check |
 | `CLAUDE_POLISH_MODEL` | Optional, defaults to `claude-sonnet-5-5` |
+| `CLAUDE_READ_MODEL` | Optional, reads and compares accounts, defaults to `claude-sonnet-5-6` |
+| `CLAUDE_CHECK_MODEL` | Optional, checks the news and writes the article, defaults to `claude-opus-5-5` |
+| `MAX_NEWS_CHECKS_PER_DAY` | Optional, defaults to `10` |
+| `FACTCHECK_PROVIDER` | Optional, defaults to `claude` (the only one so far) |
+| `CRON_SECRET` | Generate a random string of letters and numbers (at least 16). Vercel sends it to the scheduled job |
+| `EDITOR_IDS` | Private IDs of the editors, separated by commas. Each person finds theirs at the bottom of their "Your accounts" page |
 
-Database: run [supabase/migrations/0001_init.sql](supabase/migrations/0001_init.sql) in the Supabase SQL editor (or `supabase db push`). Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
+Database: run [supabase/migrations/0001_init.sql](supabase/migrations/0001_init.sql) then [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql) and [0003_stories.sql](supabase/migrations/0003_stories.sql) in the Supabase SQL editor (or `supabase db push`). Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
 
 ## Privacy design
 
@@ -57,10 +102,13 @@ Contributor safety is the top risk, so:
 - Row Level Security is on with no policies, so the public Supabase key can read nothing; only the server uses the service role key.
 - Account text is never written to server logs, and errors from Twilio are not logged because they contain the number.
 - Only the account text, rough place and date are sent to the AI; never the phone number or contributor id.
+- Fact-check web searches are about the public event only; the instructions forbid putting the writer's personal details or a private person's name in a query.
+- Published pages are built from a fixed list of fields, with no link to the accounts or who wrote them.
+- Fact-check reports contain claims and short quotes from the account, so they get the same protection as accounts (no public access, deleted with the account).
 - Strict headers: no referrer, no framing, no geolocation/camera/microphone, and pages are marked `noindex` during the pilot.
 
 Known gaps before public launch: the rate limiter is in memory (move it to a shared store), and the Persian and Hebrew interface text was machine-drafted and needs review by native speakers.
 
 ## Stack
 
-Next.js 16 (App Router, TypeScript) on Vercel, Supabase Postgres (with pgvector for the grouping step), Twilio Verify, Claude API via `@anthropic-ai/sdk`.
+Next.js 16 (App Router, TypeScript) on Vercel, Supabase Postgres, Twilio Verify, Claude API via `@anthropic-ai/sdk`.

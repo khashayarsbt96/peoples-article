@@ -1,20 +1,7 @@
-import { notFound, redirect } from "next/navigation";
-import { getDictionary } from "@/lib/i18n";
-import { isLocale } from "@/lib/i18n/config";
-import { getSession } from "@/lib/session";
-import WriteChat from "./WriteChat";
+import { redirect } from "next/navigation";
 
+/** Writing now happens on the home page; keep old links working. */
 export default async function WritePage({ params }: PageProps<"/[lang]/write">) {
   const { lang } = await params;
-  if (!isLocale(lang)) notFound();
-  if (!(await getSession())) redirect(`/${lang}/login`);
-  const dict = getDictionary(lang);
-  const t = dict.write;
-
-  return (
-    <div className="stack">
-      <h1>{t.title}</h1>
-      <WriteChat lang={lang} t={t} demoNotice={dict.demo.draftNotice} />
-    </div>
-  );
+  redirect(`/${lang}`);
 }
