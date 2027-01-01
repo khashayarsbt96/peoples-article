@@ -42,6 +42,7 @@ const en = {
     readMore: "Read the article",
     eventDate: "Date of the event: {date}",
     byline: "Written by an AI, not by the site's owner, from the accounts of people who reported this. It does not express the owner's views.",
+    aiNote: "Written by AI. AI can make mistakes.",
     howTitle: "How this was checked",
     howPeople:
       "{n} different people wrote about this first-hand. The article uses only what several of them said. Who they are is never shown.",
