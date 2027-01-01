@@ -94,6 +94,8 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 
 Database: run [0001_init.sql](supabase/migrations/0001_init.sql), [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql), [0003_stories.sql](supabase/migrations/0003_stories.sql) and [0004_server_access.sql](supabase/migrations/0004_server_access.sql), in that order, in the Supabase SQL editor (or `supabase db push`). When creating the project, leave **Enable Data API** on, because the server talks to the database through it. Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
 
+**Checking the connection.** `/api/db-check?key=...` shows a short report: it saves a made-up account and story with the site's own code, reads them back and deletes them. It uses the real database even in demo mode, which otherwise ignores it. Only the link with the right key runs it; [the route](app/api/db-check/route.ts) holds the key's SHA-256 and says how to change it. Use it after changing a key, or to see whether a free Supabase project has gone to sleep.
+
 ## Privacy design
 
 Contributor safety is the top risk, so:

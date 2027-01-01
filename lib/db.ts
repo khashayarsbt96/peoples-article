@@ -463,22 +463,33 @@ function inMemory(): Stores {
   return { accounts: memory, stories: memory.stories };
 }
 
+/** The real database, or null when its two settings are missing. */
+function onSupabase(): (Stores & { sb: SupabaseClient }) | null {
+  if (!env.supabaseUrl || !env.supabaseServiceRoleKey) return null;
+  // Service role key is server-only. Row Level Security blocks every other key.
+  const sb = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return { sb, accounts: new SupabaseStore(sb), stories: new SupabaseStoryStore(sb) };
+}
+
 function open(): Stores {
   // Demo links never touch a real database, even if one is configured.
   if (env.demoMode) return inMemory();
-  if (env.supabaseUrl && env.supabaseServiceRoleKey) {
-    // Service role key is server-only. Row Level Security blocks every other key.
-    const sb = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    return { accounts: new SupabaseStore(sb), stories: new SupabaseStoryStore(sb) };
-  }
+  const real = onSupabase();
+  if (real) return real;
   if (!isProduction) {
     console.warn("db: Supabase not configured, using in-memory store (development only)");
     return inMemory();
   }
   throw new Error("db: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production");
 }
+
+/**
+ * The real database even in demo mode, only for the connection check
+ * (lib/dbCheck.ts). Everything else uses getStore and getStoryStore.
+ */
+export const openDatabaseForCheck = onSupabase;
 
 export function getStore(): Store {
   return (stores ??= open()).accounts;
