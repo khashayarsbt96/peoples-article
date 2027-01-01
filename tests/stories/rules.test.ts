@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { applyMatch, candidates, toPlace } from "@/lib/stories/match";
-import { canPublish, checkDue, decide } from "@/lib/stories/decide";
+import { checkDue, decide as decideAt } from "@/lib/stories/decide";
 import { articleFacts, datesFor } from "@/lib/stories/prompts";
+import { falseClaims } from "@/lib/stories/falseReport";
 import { evaluateStory, sharedClaims, trustOf } from "@/lib/stories/score";
-import type { AccountToPlace, Evaluation, Stances, StoryCheck, StoryClaim, StoryMember, StoryRecord } from "@/lib/stories/types";
+import type { AccountToPlace, Article, Evaluation, Stances, StoryCheck, StoryClaim, StoryMember, StoryRecord } from "@/lib/stories/types";
+import { checkSources } from "@/lib/factcheck/origins";
 import type { FactCheckReport, VerdictResult } from "@/lib/factcheck/types";
 
 const claims: StoryClaim[] = [
@@ -20,6 +22,7 @@ function member(i: number, stances: Stances, over: Partial<StoryMember> = {}): S
   return {
     accountId: `a${i}`,
     contributorId: `p${i}`,
+    phoneConfirmed: true,
     contributorSince: at(i * HOUR),
     savedAt: at(i * HOUR + 60_000),
     kind: "first_hand",
@@ -70,6 +73,32 @@ describe("counting people", () => {
     // Established contributors all writing at once is normal for a big event.
     const known = burst.map((m) => ({ ...m, contributorSince: at(-1000 * HOUR) }));
     expect(evaluateStory(claims, known).spike).toBe(false);
+  });
+});
+
+describe("passkey writers", () => {
+  const passkeys = (n: number, stances: Stances, over: Partial<StoryMember> = {}) =>
+    crowd(n, stances, 100).map((m) => ({ ...m, phoneConfirmed: false, ...over }));
+
+  it("change nothing for a story that confirmed people carry", () => {
+    const confirmed = crowd(15);
+    const alone = evaluateStory(claims, confirmed);
+    const hurt = { deaths_or_injuries: true, names_private_individual: true };
+    const burst = { contributorSince: at(0), savedAt: at(60_000) };
+    for (const crowdIn of [
+      passkeys(40, { C1: "supports", C3: "supports" }),
+      passkeys(200, { C1: "contradicts", C2: "contradicts" }),
+      passkeys(40, { C1: "supports" }, { safety: hurt }),
+      passkeys(40, { C1: "supports" }, burst),
+    ]) {
+      expect(evaluateStory(claims, [...confirmed, ...crowdIn])).toEqual(alone);
+    }
+  });
+
+  it("are counted together with the others when too few people have a confirmed number", () => {
+    const e = evaluateStory(claims, [...crowd(14), ...passkeys(16, { C1: "supports" })]);
+    expect(e).toMatchObject({ people: 30, confirmedPeople: 14, withPasskeys: true, anchored: true });
+    expect(evaluateStory(claims, crowd(14))).toMatchObject({ people: 14, confirmedPeople: 14, withPasskeys: false });
   });
 });
 
@@ -132,7 +161,7 @@ function story(over: Partial<StoryRecord> = {}): StoryRecord {
     checksRun: 0,
     checkStartedAt: null,
     article: null,
-    editorDecision: null,
+    takenDown: false,
     publishedAt: null,
     log: [],
     ...over,
@@ -147,10 +176,11 @@ const checked = (result: VerdictResult): StoryCheck => ({
   outside: { result, coreOrigins: [], needsCorrection: [] },
   searches: 1,
 });
-const article = (outside: VerdictResult, problems: string[] = []) => {
+const article = (outside: VerdictResult, over: Partial<Article> = {}): Article => {
   const text = { en: "x", fa: "x", he: "x" };
-  return { headline: text, summary: text, body: text, writtenAt: at(0), outside, problems };
+  return { headline: text, summary: text, body: text, writtenAt: at(0), outside, problems: [], tries: 1, ...over };
 };
+const decide = (s: StoryRecord, e: Evaluation, later = 0) => decideAt(s, e, Date.parse(at(later)));
 const agreeing = (n: number, over: Partial<Evaluation> = {}) => ({ ...evaluateStory(claims, crowd(n)), ...over });
 
 describe("what happens to a story", () => {
@@ -177,14 +207,37 @@ describe("what happens to a story", () => {
     expect(decide(s, agreeing(30))).toMatchObject({ status: "witness_corroborated", publish: true });
   });
 
-  it("holds deaths, injuries and named people for an editor, with the article ready", () => {
+  it("publishes deaths and injuries only when the news confirms the event and the harm itself", () => {
+    const withHarm: StoryClaim[] = [...claims, { id: "C4", role: "detail", text: "A driver was hurt.", versions: [], harm: true }];
+    const e = evaluateStory(withHarm, crowd(30, { C1: "supports", C2: "supports", C4: "supports" }));
+    expect(e.harm).toBe(true);
+    const held = { status: "held_for_review", reasons: ["harm_needs_news"], publish: false, wantsArticle: false };
+    const s = (result: VerdictResult, harm: VerdictResult | null) => {
+      const verdicts = harm ? [{ claimId: "C4", result: harm } as StoryCheck["verdicts"][number]] : [];
+      return story({ claims: withHarm, check: { ...checked(result), verdicts }, checkState: "done", checksRun: 1, checkStartedAt: at(0) });
+    };
+    expect(decide(s("no_coverage", "no_coverage"), e)).toEqual(held);
+    expect(decide(s("confirmed", "no_coverage"), e)).toEqual(held); // the news has the strike, not the injury
+    expect(decide(s("confirmed", "partial"), e)).toEqual(held);
+    expect(decide(s("confirmed", null), e)).toEqual(held); // people said so only after the check
+    expect(decide(s("confirmed", "confirmed"), e)).toMatchObject({ status: "verified", publish: true });
+    // It keeps looking until the news confirms the injury.
+    expect(checkDue(s("confirmed", "no_coverage"), e, Date.parse(at(25 * HOUR)))).toBe(true);
+    expect(checkDue(s("confirmed", "confirmed"), e, Date.parse(at(25 * HOUR)))).toBe(false);
+  });
+
+  it("does not wait for anyone when a private person is named: the article leaves them out", () => {
     const s = story({ check: checked("confirmed"), checkState: "done" });
-    expect(decide(s, agreeing(15, { needsEditor: true }))).toEqual({
-      status: "held_for_review",
-      reasons: ["needs_editor_before_publishing"],
-      publish: false,
-      wantsArticle: true,
-    });
+    expect(decide(s, agreeing(15, { namesPrivatePerson: true }))).toMatchObject({ status: "verified", publish: true });
+  });
+
+  it("publishes a story that leans on passkeys only with 30 people and the news", () => {
+    const mixed = (n: number) => agreeing(n, { withPasskeys: true });
+    expect(checkDue(story(), mixed(29), 0)).toBe(false);
+    expect(checkDue(story(), mixed(30), 0)).toBe(true);
+    const s = (result: VerdictResult) => story({ check: checked(result), checkState: "done" });
+    expect(decide(s("confirmed"), mixed(30))).toMatchObject({ status: "verified", publish: true });
+    expect(decide(s("no_coverage"), mixed(300))).toMatchObject({ status: "gathering", reasons: ["passkeys_need_news"], publish: false });
   });
 
   it("holds a story the news contradicts", () => {
@@ -197,7 +250,7 @@ describe("what happens to a story", () => {
     expect(decide(s, agreeing(15, { anchored: false }))).toMatchObject({ status: "gathering", reasons: ["accounts_share_too_little"] });
   });
 
-  it("keeps a live story up when new accounts contradict it, and tells the editor", () => {
+  it("keeps a live story up when new accounts contradict it, and notes it for the owner", () => {
     const live = story({ check: checked("confirmed"), checkState: "done", publishedAt: at(0), article: article("confirmed"), status: "verified" });
     expect(decide(live, agreeing(40, { consistency: 0.1 }))).toEqual({
       status: "verified",
@@ -212,23 +265,40 @@ describe("what happens to a story", () => {
     expect(decide(live, agreeing(30))).toMatchObject({ status: "verified", publish: true, wantsArticle: true });
   });
 
-  it("follows the editor", () => {
-    const held = story({ check: checked("contradicted"), checkState: "done", editorDecision: "publish" });
-    expect(decide(held, agreeing(5))).toMatchObject({ status: "witness_corroborated", publish: true, wantsArticle: true });
-    expect(decide({ ...held, editorDecision: "reject" }, agreeing(40))).toMatchObject({ status: "not_published", publish: false });
-    // Even an editor's story is checked against the news first.
-    expect(decide(story({ editorDecision: "publish" }), agreeing(5))).toMatchObject({ publish: false, reasons: ["news_check_waiting"] });
-    expect(checkDue(story({ editorDecision: "publish" }), agreeing(5), 0)).toBe(true);
-    expect(canPublish(story({ evaluation: agreeing(2) }))).toBe(false);
-    expect(canPublish(story({ evaluation: agreeing(3) }))).toBe(true);
+  it("takes a live story down when the news contradicts it", () => {
+    const live = story({ check: checked("contradicted"), checkState: "done", publishedAt: at(0), article: article("no_coverage") });
+    expect(decide(live, agreeing(40))).toEqual({
+      status: "held_for_review",
+      reasons: ["outside_contradicted"],
+      publish: false,
+      wantsArticle: false,
+    });
   });
 
-  it("looks again a day later, but only a few times", () => {
+  it("keeps a story that the owner took down off the site, whatever the rules say", () => {
+    const down = story({ check: checked("confirmed"), checkState: "done", takenDown: true });
+    expect(decide(down, agreeing(40))).toEqual({ status: "not_published", reasons: [], publish: false, wantsArticle: false });
+    expect(checkDue(story({ takenDown: true }), agreeing(40), 0)).toBe(false);
+  });
+
+  it("writes a faulty article again a day later, up to three times", () => {
+    const s = (tries: number) =>
+      story({ check: checked("confirmed"), checkState: "done", article: article("confirmed", { problems: ["article_names_private_person"], tries }) });
+    expect(decide(s(1), agreeing(15), 23 * HOUR).wantsArticle).toBe(false);
+    expect(decide(s(1), agreeing(15), 24 * HOUR).wantsArticle).toBe(true);
+    expect(decide(s(3), agreeing(15), 24 * HOUR).wantsArticle).toBe(false);
+  });
+
+  it("looks again after one, three and seven days, and no more", () => {
     const start = Date.parse(at(0));
     const s = story({ check: checked("no_coverage"), checkState: "done", checksRun: 1, checkStartedAt: at(0) });
     expect(checkDue(s, agreeing(15), start + 23 * HOUR)).toBe(false);
     expect(checkDue(s, agreeing(15), start + 25 * HOUR)).toBe(true);
-    expect(checkDue({ ...s, checksRun: 4 }, agreeing(15), start + 25 * HOUR)).toBe(false);
+    expect(checkDue({ ...s, checksRun: 2 }, agreeing(15), start + 71 * HOUR)).toBe(false);
+    expect(checkDue({ ...s, checksRun: 2 }, agreeing(15), start + 72 * HOUR)).toBe(true);
+    expect(checkDue({ ...s, checksRun: 3 }, agreeing(15), start + 167 * HOUR)).toBe(false);
+    expect(checkDue({ ...s, checksRun: 3 }, agreeing(15), start + 168 * HOUR)).toBe(true);
+    expect(checkDue({ ...s, checksRun: 4 }, agreeing(15), start + 1000 * HOUR)).toBe(false);
     expect(checkDue({ ...s, check: checked("confirmed") }, agreeing(15), start + 25 * HOUR)).toBe(false);
     // A server that died during a check does not block the story for good.
     const running = { ...s, checkState: "running" as const };
@@ -239,6 +309,7 @@ describe("what happens to a story", () => {
 
 const account = (over: Partial<AccountToPlace> = {}): AccountToPlace => ({
   accountId: "new",
+  phoneConfirmed: true,
   event: { type: "strike", place: "Haifa, Hadar", country: "IL", date: "2026-12-10" },
   eventDate: "2026-12-10",
   summary: "Bus strike in Haifa.",
@@ -287,9 +358,64 @@ describe("finding the story", () => {
       event: { type: "strike", place: "Haifa", country: "IL", date: "2031-01-01" },
       eventSummary: "x",
     } as unknown as FactCheckReport;
-    const input = { accountId: "a", report, writerDate: null, savedOn: "2026-12-11", attempts: 0 };
+    const input = { accountId: "a", phoneConfirmed: true, report, writerDate: null, savedOn: "2026-12-11", attempts: 0 };
     expect(toPlace(input)).toMatchObject({ eventDate: "2026-12-11", claims: [{ id: "C1" }] });
     expect(toPlace({ ...input, writerDate: "2026-12-09" })?.eventDate).toBe("2026-12-09");
+  });
+});
+
+describe("whose words a story uses", () => {
+  const link = (stance: Stances[string]) => [{ account_claim: "A1", story_claim: "C1", stance }];
+  const one = (text: string, over: Partial<AccountToPlace> = {}, harm = false) =>
+    account({ claims: [{ ...account().claims[0], text, ...(harm && { harm }) }], ...over });
+  const begin = one("Police attacked the strikers.", { phoneConfirmed: false }, true);
+
+  it("replaces a passkey writer's wording, place and injury mark with the first confirmed writer's", () => {
+    const first = applyMatch(begin, null, []);
+    expect(first.claims).toEqual([{ id: "C1", role: "core", text: "Police attacked the strikers.", versions: [], harm: true, fromPasskey: true }]);
+    const second = applyMatch(one("Drivers stopped work."), story({ claims: first.claims }), link("differs"));
+    expect(second.takesOver).toBe(true);
+    expect(second.claims).toEqual([
+      { id: "C1", role: "core", text: "Drivers stopped work.", versions: [], passkeyVersions: ["Police attacked the strikers."] },
+    ]);
+    // From then on passkey writers can't change it.
+    const third = applyMatch(one("Drivers rioted.", { phoneConfirmed: false }), story({ claims: second.claims }), link("differs"));
+    expect(third.takesOver).toBe(false);
+    expect(third.claims[0]).toMatchObject({ text: "Drivers stopped work.", versions: [], passkeyVersions: ["Police attacked the strikers.", "Drivers rioted."] });
+  });
+
+  it("keeps wording about an injury out of a claim that had none", () => {
+    const placed = applyMatch(one("Drivers stopped work and one was hurt.", {}, true), story(), link("differs"));
+    expect(placed.claims[0].versions).toEqual([]);
+    expect(placed.stances).toEqual({ C1: "differs" });
+  });
+});
+
+describe("what makes a claim false", () => {
+  const against = (urls: string[], over: Partial<StoryCheck["verdicts"][number]> = {}, role: "core" | "detail" = "core"): StoryCheck => {
+    const sources = checkSources(urls.map((url) => ({ url, title: null, publishedAt: null, quotes: [] })));
+    const verdict = { claimId: "C1", result: "contradicted", contradictingSourceIds: sources.map((s) => s.id), supportingSourceIds: [], ...over };
+    return { ...checked("contradicted"), claims: [{ ...account().claims[0], role }], sources, verdicts: [verdict as StoryCheck["verdicts"][number]] };
+  };
+  const [reuters, bbc, haaretz] = ["https://www.reuters.com/a", "https://www.bbc.com/b", "https://www.haaretz.com/c"];
+
+  it("is three independent news outlets, not two", () => {
+    expect(falseClaims(against([reuters, bbc, haaretz]))).toHaveLength(1);
+    expect(falseClaims(against([reuters, bbc]))).toEqual([]);
+  });
+
+  it("does not count copies, state media, rights groups or unknown sites", () => {
+    const copied = against([reuters, bbc, haaretz]);
+    copied.sources[1].origin = "Reuters";
+    expect(falseClaims(copied)).toEqual([]);
+    for (const url of ["https://www.tasnimnews.com/x", "https://www.hrw.org/x", "https://example.org/x", "https://www.reuters.com/second"]) {
+      expect(falseClaims(against([reuters, bbc, url]))).toEqual([]);
+    }
+  });
+
+  it("is only ever a main claim that no credible outlet supports", () => {
+    expect(falseClaims(against([reuters, bbc, haaretz], {}, "detail"))).toEqual([]);
+    expect(falseClaims(against([reuters, bbc, haaretz], { result: "partial" }))).toEqual([]);
   });
 });
 

@@ -59,7 +59,7 @@ export function SourceList({ verdict, sources, t }: { verdict: ClaimVerdict; sou
 /**
  * What the AI found in one account. Normally the account is only read here,
  * and the news check happens once for its whole story; on the demo link a
- * single account is also checked on its own. Shown to editors, and to writers
+ * single account is also checked on its own. Shown to the owner, and to writers
  * on the demo link only. Claims, notes and
  * corrections are written by the AI in English; quotes are the account's own
  * words in its own language.

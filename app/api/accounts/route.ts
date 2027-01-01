@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { SaveRequest } from "@/lib/accountInput";
 import { getStore } from "@/lib/db";
+import { env } from "@/lib/env";
 import { jsonError, sameOrigin } from "@/lib/http";
 import { rateLimit } from "@/lib/rateLimit";
 import { getSession } from "@/lib/session";
@@ -14,6 +15,23 @@ const START_BUDGET_MS = 110_000;
 
 /** Accounts read right away per person per day; the rest wait for the scheduled job. Each one costs money. */
 const READS_PER_DAY = 10;
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Passkeys are free to make, so a limit per person does not stop one person
+ * with many of them. Their accounts share one daily limit, counted in the
+ * database, where every server sees it. If the count fails, the account waits.
+ */
+async function withinPasskeyLimit(contributorId: string): Promise<boolean> {
+  try {
+    const store = getStore();
+    if (!(await store.isPasskeyContributor(contributorId))) return true;
+    return (await store.countPasskeyAccounts(new Date(Date.now() - DAY_MS).toISOString())) <= env.maxPasskeyReadsPerDay;
+  } catch {
+    console.error("accounts: could not check the passkey limit");
+    return false;
+  }
+}
 
 export async function POST(request: Request) {
   if (!(await sameOrigin())) return jsonError("forbidden", 403);
@@ -56,7 +74,7 @@ export async function POST(request: Request) {
   // text, not the polished draft, so the polish can never add facts to what
   // gets compared. If this run is skipped or fails, the record stays pending
   // or failed and the scheduled job picks it up.
-  if (rateLimit(`read:${contributorId}`, READS_PER_DAY, 24 * 60 * 60_000)) {
+  if (rateLimit(`read:${contributorId}`, READS_PER_DAY, DAY_MS) && (await withinPasskeyLimit(contributorId))) {
     const account = {
       contributorId,
       text: d.text,

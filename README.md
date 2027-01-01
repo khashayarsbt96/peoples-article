@@ -7,16 +7,16 @@ A browser app where ordinary people write first-hand accounts of what is happeni
 ## What works now (Phase 1, first milestone)
 
 - `/en`, `/fa`, `/he` with automatic language detection, a language switcher and full RTL support.
-- Phone sign-in through Telegram, which confirms the number for free (see [Sign-in](#sign-in)). SMS codes through Twilio Verify are optional. **The phone number is never stored**: only an HMAC-SHA256 hash keyed with a server-only pepper.
+- Phone sign-in through Telegram, which confirms the number for free (see [Sign-in](#sign-in)). SMS codes through Twilio Verify are optional. **The phone number is never stored**: only an HMAC-SHA256 hash keyed with a server-only pepper. Writers who don't want to share a number can use a passkey instead.
 - The writing screen: the writer types an account (optional country, rough place, date), the assistant (Claude) rewrites it in article style in the same language, lists anything unclear instead of guessing, and the writer edits and approves before it is saved. They can also keep their original text.
 - "Never add facts" is enforced twice: by the assistant's instructions, and by a deterministic check that flags any number in the draft that was not in the original.
 
 - **Comparing accounts and publishing** (see below): accounts of the same event become one story. When enough people agree and the news has been checked, the AI writes the article and it goes on the site by itself.
 - **Published stories** (home page, `/[lang]/latest`, `/[lang]/stories/[id]`): the article in all three languages, how many people reported it, what news sources say, and a log of changes. Never anything about the writers. A note under the headline says an AI wrote the article from people's accounts and that it is not the owner's view; a note under every story (shorter in the lists) says that several people sent the accounts and are responsible for them, what the AI did, and that AI can make mistakes; the footer of every page explains where the stories come from, and the writing form says that writers are responsible for what they write.
 - **On review** (`/[lang]/on-review`): topics still waiting for enough accounts. Shows only the kind of event, the country and the week (see [Privacy design](#privacy-design)).
-- **Fake news** (`/[lang]/fake-news`): claims that credible news outlets contradict, each confirmed by an editor, with what the outlets report instead and a note that AI wrote it and can make mistakes.
-- **Your accounts** (`/[lang]/accounts`): each writer sees their own accounts with a plain status only (received, being compared, waiting for an editor, published). No scores, verdicts or sources, so the check can't be used to tune a story until it passes.
-- **Editor screens** (`/[lang]/editor`): every story with its score, points, news check and article, buttons to publish it or take it down, and every account. Only the people listed in `EDITOR_IDS` can open them.
+- **Fake news** (`/[lang]/fake-news`): claims that at least three independent news outlets contradict, with what the outlets report instead and a note that AI wrote it, that no person checked it and that AI can make mistakes.
+- **Your accounts** (`/[lang]/accounts`): each writer sees their own accounts with a plain status only (received, being compared, on hold, published). No scores, verdicts or sources, so the check can't be used to tune a story until it passes.
+- **Manage** (`/[lang]/editor`): for the site's owner. Every story with its score, points, news check and article, every account, and a button to take a story or a *Fake news* entry down. There is no button to publish: nobody approves stories. Only the people listed in `EDITOR_IDS` can open it, so set that before the site opens, or nobody can take anything down.
 
 Not yet built: merging or splitting stories by hand, and pictures.
 
@@ -43,54 +43,77 @@ Runs by itself in the background after each account is saved ([app/api/accounts/
 2. **Compare** ([match.ts](lib/stories/match.ts)). Code finds the stories within two days in the same country; the AI says which one, if any, is the same event, and for each claim whether the account supports it, differs on a detail or contradicts it. With no match the account starts a new story. Accounts are placed one at a time, so two people writing at the same moment don't start two stories.
 3. **Score** ([score.ts](lib/stories/score.ts)). People are counted, not accounts: a second account by the same person, or a copied text, adds nothing. A new contributor weighs 0.2 and gains weight with each earlier story the news confirmed. Agreement is measured on the main claims. Many brand-new people within a few minutes is a *spike* and is held.
 4. **News check** ([claude.ts](lib/factcheck/claude.ts), [verdicts.ts](lib/factcheck/verdicts.ts)). Once enough people agree, Claude searches the approved outlets in [outlets.ts](lib/factcheck/outlets.ts) (a starter list to review) for the claims several people share. The AI proposes Confirmed, Partial, No coverage or Contradicted per claim; code keeps only sources that really were found and are on the list, and applies the rules (state media counts only for what officials said, and so on).
-5. **Publish** ([decide.ts](lib/stories/decide.ts), [article.ts](lib/stories/article.ts)). The AI writes the article from the shared points only, in all three languages. A number that no account gave gets one rewrite; if it is still there, the story waits for an editor.
+5. **Publish** ([decide.ts](lib/stories/decide.ts), [article.ts](lib/stories/article.ts)). The AI writes the article from the shared points only, in all three languages. Nobody reads it first, so the text is checked ([textCheck.ts](lib/stories/textCheck.ts)): code looks for numbers that no account gave, and a second AI, which sees only the text, looks for private people. A fault gets one rewrite. If it is still there, the story stays off the site, and the article is written again a day later, three times at most.
+
+**No editor.** Since January 1, 2027 no person approves anything. Whatever used to wait for an editor now stays off the site until the rules are met:
 
 | Status | When |
 |---|---|
 | Gathering | Not enough people yet, or they share too little |
-| Verified (published) | 15 new people (weight 3), at least 70% agreement, and the news confirms it |
-| Witness-corroborated (published, labelled "Not yet confirmed by any outside source") | 30 new people (weight 6), at least 70% agreement, and the news has nothing or only part of it |
-| Held for review | Someone was hurt or killed, a private person is named, agreement is under 50%, the news says otherwise, or a spike |
+| Verified (published) | 15 new people with a confirmed phone number (weight 3), at least 70% agreement, and the news confirms it |
+| Witness-corroborated (published, labelled "Not yet confirmed by any outside source") | 30 new people with a confirmed phone number (weight 6), at least 70% agreement, and the news has nothing or only part of it |
+| Held back (not published) | Someone was hurt or killed and the news hasn't confirmed it, agreement is under 50%, the news says otherwise, a spike, or an article that failed its text check |
+| Not published | The owner took it down |
 
-**When the news says otherwise** ([falseReport.ts](lib/stories/falseReport.ts)). If approved outlets contradict a main claim, the story is held and the AI writes a short text for the *Fake news* page: the claim, and what the outlets report. It goes on the page only when an editor confirms it, and the editor can take it off again. "No coverage" is never treated as false, and neither is a wrong detail in a story that is otherwise right. The text is stored with the news check it rests on, so a newer check always drops it. A text that names a private person can't be listed.
+- **Deaths and injuries.** One account that reports them is enough for this rule. The news must confirm the event *and* every shared claim about the harm: news of a protest doesn't confirm that someone died there. The writing AI never gets an unconfirmed death or injury.
+- **Private people.** The reading AI leaves their names out of the claims, so they don't reach the news search or the writing AI. The text check above is the second barrier.
+- **Passkey writers.** Anyone can make many passkeys, so they never change a story that enough people with a confirmed number carry: not its count, agreement, spike or wording. If there are too few confirmed people, everyone is counted together, and the story needs 30 people *and* news confirmation (`minPeopleWithPasskeys`). These stories can use at most half of the day's news checks.
+- **Waiting for the news.** A story the news hasn't confirmed is checked again after 1, 3 and 7 more days (`CHECK_RULES`), then no more.
 
-The thresholds are in `STATUS_RULES` ([status.ts](lib/factcheck/status.ts)) and `STORY_RULES` ([score.ts](lib/stories/score.ts)). An editor can publish by hand from 3 people who agree on a main claim; the news check still runs first. A published story stays up when trouble appears later, so that a flood of false accounts can't remove a true story; it is flagged for an editor, who can take it down.
+**When the news says otherwise** ([falseReport.ts](lib/stories/falseReport.ts)). If one approved outlet contradicts a main claim and no other supports it, the story stays off the site. If at least three independent news outlets do (`MIN_OUTLETS_AGAINST`; copies of one agency report count once, rights groups and state media don't count), the AI writes a short text for the *Fake news* page, and it is listed by itself: the claim, and what the outlets report. An outlet that only passes on an official denial is not a contradiction. "No coverage" is never treated as false, and neither is a wrong detail in a story that is otherwise right. The text is stored with the news check it rests on, so a newer check always drops it. It passes the same text check as an article.
+
+**After publishing.** More accounts never take a published story down, so that a flood of false ones can't remove a true story; the *Manage* page shows what changed. News outlets that contradict it do take it down, and it comes back by itself if a later check confirms it. The owner can take any story down at any time. It then stays down until they hand it back to the rules.
+
+The thresholds are in `STATUS_RULES` ([status.ts](lib/factcheck/status.ts)) and `STORY_RULES` ([score.ts](lib/stories/score.ts)).
 
 Two fixes from the first hand-run test (the Hormuz story, kept as a test case in [tests/factcheck/hormuz.test.ts](tests/factcheck/hormuz.test.ts)):
 
 - **A pasted news report is not a witness.** If the writer witnessed none of the claims, the account is a *news report* (or *hearsay*) and adds nothing to the witness count. The outlets and links it names are passed to the research step as leads to look up; the pasted text itself is never evidence.
 - **Copies count once.** Every source is traced to its origin: the news agency it reprints (spotted by the AI and by agency names in English, Persian and Hebrew, such as "(AFP)" or "خبرگزاری فرانسه"), otherwise the outlet itself. Confirmation counts independent origins, so four reprints of one AFP story count as one.
 
-**When it runs.** Right after saving, for up to 10 accounts per person per day. A scheduled job ([app/api/cron/factcheck/route.ts](app/api/cron/factcheck/route.ts), daily in [vercel.json](vercel.json)) catches up: accounts that failed or were saved before an AI key was set, news checks to repeat (24 hours after one that didn't confirm the story, at most 4 per story), and articles still to be written. It needs `CRON_SECRET`.
+**When it runs.** Right after saving, for up to 10 accounts per person per day. A scheduled job ([app/api/cron/factcheck/route.ts](app/api/cron/factcheck/route.ts), daily in [vercel.json](vercel.json)) catches up: accounts that failed or were saved before an AI key was set, news checks to repeat (1, 3 and 7 days after one that didn't confirm the story, at most 4 per story), and articles still to be written. It needs `CRON_SECRET`.
 
 **Cost.** Reading and comparing run for every account, on a cheaper model. The expensive part, the news check, runs once per story and only after enough people agree. Rough estimates, not measured yet: $0.02 to $0.04 per account, $0.50 to $1.50 per news check, $0.05 to $0.10 per article. `MAX_NEWS_CHECKS_PER_DAY` (default 10) caps the checks; set a monthly spending limit in the Claude Console as well.
 
-**Who sees what.** Writers see only a plain status on their "Your accounts" page ([lib/factcheck/writerStatus.ts](lib/factcheck/writerStatus.ts)). Readers see the article, the number of people, the news sources and the change log ([lib/stories/public.ts](lib/stories/public.ts)). Editors see everything on the editor screens. To make someone an editor, they sign in, copy the private ID shown at the bottom of their "Your accounts" page, and you add it to `EDITOR_IDS` in Vercel (several IDs separated by commas), then redeploy.
+**Who sees what.** Writers see only a plain status on their "Your accounts" page ([lib/factcheck/writerStatus.ts](lib/factcheck/writerStatus.ts)). Readers see the article, the number of people, the news sources and the change log ([lib/stories/public.ts](lib/stories/public.ts)). The owner sees everything on the *Manage* page. To give someone access to it, they sign in, copy the private ID shown at the bottom of their "Your accounts" page, and you add it to `EDITOR_IDS` in Vercel (several IDs separated by commas), then redeploy.
 
 **Swapping the AI.** The app only needs the interfaces in [ai.ts](lib/factcheck/ai.ts): a model that returns JSON matching a schema, and a search that returns notes plus sources. To use a self-hosted open model later, implement both (the search on top of a news search service) and return them from [provider.ts](lib/factcheck/provider.ts); prompts, rules and tests stay the same. The tests already run the whole pipeline on a pretend provider.
 
 ## Demo link (no keys needed)
 
-To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode nothing is stored, and a banner on every page says so. No SMS is sent: the sign-in page says to use any number and the code `000000`, next to the Telegram button if Telegram is set up. It starts with six made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): one published, one waiting for an editor, one on the *Fake news* page, and three still gathering (two are on the *On review* page; the third has too few people to be listed). If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
+To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode nothing is stored, and a banner on every page says so. No SMS is sent: the sign-in page says to use any number and the code `000000`, next to the Telegram button if Telegram is set up. It starts with six made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): two published, one on the *Fake news* page, and three still gathering (two are on the *On review* page; the third has too few people to be listed). If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
 
-With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the writer waits (1 to 3 minutes) and shows the full claim-by-claim result under the saved account ([app/api/factcheck/preview/route.ts](app/api/factcheck/preview/route.ts)), so the check can be tried out. Everyone signed in on the demo link can open the editor screens. The demo allows 5 checks per person per hour and 30 per server per day, since each one costs money. Accounts are kept in memory only and can disappear at any time.
+With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the writer waits (1 to 3 minutes) and shows the full claim-by-claim result under the saved account ([app/api/factcheck/preview/route.ts](app/api/factcheck/preview/route.ts)), so the check can be tried out. Everyone signed in on the demo link can open the *Manage* page. The demo allows 5 checks per person per hour and 30 per server per day, since each one costs money. Accounts are kept in memory only and can disappear at any time.
 
 Never set `DEMO_MODE` on the real site: anyone can sign in with any number.
 
 ## Sign-in
 
-Writers prove they have a real phone number, which is what makes counting people meaningful.
+Writers choose one of two ways. Telegram shows that they have a real phone number, which is what makes counting people meaningful. A passkey tells us nothing about them, so stories from passkey writers need stronger proof.
 
-- **Telegram** ([lib/telegram.ts](lib/telegram.ts)), the main way: [Log in with Telegram](https://core.telegram.org/bots/telegram-login) gives us the number Telegram has already confirmed. It is free and works for Iranian and Israeli numbers. We ask for the number only, not the name, username or picture. In BotFather, open the bot's *Login Widget* and register both `https://YOUR-SITE` and `https://YOUR-SITE/api/auth/telegram/callback`.
+- **Telegram** ([lib/telegram.ts](lib/telegram.ts)), the main way: [Log in with Telegram](https://core.telegram.org/bots/telegram-login) gives us the number Telegram has already confirmed. It is free and works for Iranian and Israeli numbers. We ask for the number only. In BotFather, open the bot's *Login Widget* and register both `https://YOUR-SITE` and `https://YOUR-SITE/api/auth/telegram/callback`.
+- **Passkeys** ([lib/passkeys.ts](lib/passkeys.ts)), without a number: see [Passkeys](#passkeys).
 - **SMS codes** ([lib/otp.ts](lib/otp.ts)), optional: Twilio Verify. [Twilio has blocked all messages to Iran since March 15, 2025](https://www.twilio.com/en-us/guidelines/ir/sms), so this cannot be the only way in. The SMS form is hidden until the three Twilio settings exist.
 
-Both ways produce the same hash, so one number is one contributor however they sign in. With the Telegram settings present, the Telegram button also appears in demo mode, so it can be tried before the site opens.
+Telegram and SMS produce the same hash, so one number is one contributor however they sign in. With the Telegram settings present, the Telegram button also appears in demo mode, so it can be tried before the site opens.
 
-To add another way in (for people without Telegram), write a module that ends with a confirmed `+`-number, then hash it and create the session as [the Telegram callback](app/api/auth/telegram/callback/route.ts) does, and add its button to [the sign-in page](app/[lang]/login/page.tsx).
+To add another way to confirm a number, write a module that ends with a confirmed `+`-number, then hash it and create the session as [the Telegram callback](app/api/auth/telegram/callback/route.ts) does, and add its button to [the sign-in page](app/[lang]/login/page.tsx).
 
 Telegram is blocked inside Iran, so writers there need a VPN to sign in. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
 
-**What a sign-in leaves on the writer's phone** (seen on a real sign-in, January 1, 2027): a message in the official Telegram chat naming the site and the bot, with the browser, IP address and city, and a session called *Telegram Widgets* under Settings → Devices, which does not name the site. The sign-in page warns about both and says how to remove them. Telegram's message also says the site received the name, username and photo. We don't request those (`profile` is a separate scope), and the code reads only the number. Telegram Desktop's confirmation screen has [the same sentence built in for every site](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/boxes/url_auth_box_content.cpp), whatever was requested, so the message is probably fixed text too. To check what really arrives, sign in while demo mode is on and look for `telegram: fields received` in the Vercel logs: it lists field names, never values.
+**What a sign-in leaves on the writer's phone** (seen on a real sign-in, January 1, 2027): a message in the official Telegram chat naming the site and the bot, with the browser, IP address and city, and a session called *Telegram Widgets* under Settings → Devices, which does not name the site. The sign-in page warns about both and says how to remove them.
+
+**What Telegram sends us.** We request only `openid phone`, the least that gives a number. Telegram sends the name, username, picture and account ID anyway (seen January 1, 2027), although [its documentation](https://core.telegram.org/bots/telegram-login) puts them under a separate `profile` scope, and describes no way to leave them out. [lib/telegram.ts](lib/telegram.ts) passes on the number and drops the rest, so none of it reaches the database, a cookie or the logs; [a test](tests/telegram.test.ts) checks this. To see what arrives now, sign in while demo mode is on and look for `telegram: fields received` in the Vercel logs: it lists field names, never values.
+
+### Passkeys
+
+The writer's device makes a key pair and unlocks it with a fingerprint, face or screen lock. We store a random key id, the public key, a sign-in counter, the language and the sign-up time. We ask for no name, number, email or device model. The device lists the passkey under a random label such as *Writer 7K2F*, which we don't store.
+
+- **How they are marked.** A passkey writer has no `phone_hash` in `contributors`. The owner sees a *Passkey* mark on their accounts.
+- **How they count.** One person can make any number of passkeys, so a story that needs these accounts is published only if 30 people agree and news outlets confirm it (see [From accounts to a published story](#from-accounts-to-a-published-story)).
+- **Limits.** All passkey writers together share two daily limits, counted in the database, because every account costs AI money: `MAX_NEW_PASSKEYS_PER_DAY` and `MAX_PASSKEY_READS_PER_DAY`. Article drafts are limited per writer and per connection, in memory only, so also set a monthly spend limit in the Claude Console.
+- **What it leaves on the writer's device.** An entry with this website's name in the saved passwords ([Apple](https://support.apple.com/en-gu/104955), [Google](https://support.google.com/chrome/answer/13168025)), which may be copied to the writer's Apple or Google account. Unlike Telegram's message, it can't be deleted without losing the account, because there is no other way back in.
+- **Passkeys belong to the web address.** If the site moves to another address, existing passkeys stop working there, so choose the final address before real writers join. [Related origins](https://web.dev/articles/webauthn-related-origin-requests) can soften a later move, but not in every browser, and only while the old address stays online.
 
 ## Configuration
 
@@ -109,12 +132,14 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 | `CLAUDE_CHECK_MODEL` | Optional, checks the news and writes the article, defaults to `claude-opus-5-5` |
 | `MAX_NEWS_CHECKS_PER_DAY` | Optional, defaults to `10` |
 | `FACTCHECK_PROVIDER` | Optional, defaults to `claude` (the only one so far) |
+| `MAX_NEW_PASSKEYS_PER_DAY` | Optional, new passkey writers in 24 hours, defaults to `100` |
+| `MAX_PASSKEY_READS_PER_DAY` | Optional, accounts from passkey writers read right away in 24 hours, defaults to `100` |
 | `CRON_SECRET` | Generate a random string of letters and numbers (at least 16). Vercel sends it to the scheduled job |
-| `EDITOR_IDS` | Private IDs of the editors, separated by commas. Each person finds theirs at the bottom of their "Your accounts" page |
+| `EDITOR_IDS` | Private IDs of the people who can take stories down, separated by commas. Needed before the site opens. Each person finds theirs at the bottom of their "Your accounts" page |
 
-Database: run [0001_init.sql](supabase/migrations/0001_init.sql), [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql), [0003_stories.sql](supabase/migrations/0003_stories.sql) and [0004_server_access.sql](supabase/migrations/0004_server_access.sql), in that order, in the Supabase SQL editor (or `supabase db push`). When creating the project, leave **Enable Data API** on, because the server talks to the database through it. Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
+Database: run [0001_init.sql](supabase/migrations/0001_init.sql), [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql), [0003_stories.sql](supabase/migrations/0003_stories.sql), [0004_server_access.sql](supabase/migrations/0004_server_access.sql) and [0005_passkeys.sql](supabase/migrations/0005_passkeys.sql), in that order, in the Supabase SQL editor (or `supabase db push`). When creating the project, leave **Enable Data API** on, because the server talks to the database through it. Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
 
-**Checking the connection.** `/api/db-check?key=...` shows a short report: it saves a made-up account and story with the site's own code, reads them back and deletes them. It uses the real database even in demo mode, which otherwise ignores it. Only the link with the right key runs it; [the route](app/api/db-check/route.ts) holds the key's SHA-256 and says how to change it. Use it after changing a key, or to see whether a free Supabase project has gone to sleep.
+**Checking the connection.** `/api/db-check?key=...` shows a short report: it saves a made-up account, story and passkey with the site's own code, reads them back and deletes them. It uses the real database even in demo mode, which otherwise ignores it. Only the link with the right key runs it; [the route](app/api/db-check/route.ts) holds the key's SHA-256 and says how to change it. Use it after changing a key, or to see whether a free Supabase project has gone to sleep.
 
 ## Privacy design
 

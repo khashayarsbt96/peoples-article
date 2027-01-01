@@ -25,6 +25,7 @@ const extraction: Extraction = {
       basis: "reported",
       attributed_to: "AFP",
       is_statement: false,
+      reports_harm: false,
     },
     {
       text: "AFP reviewed reports of about 200 attacks on ships and none mentions a mine strike.",
@@ -33,6 +34,7 @@ const extraction: Extraction = {
       basis: "reported",
       attributed_to: "AFP",
       is_statement: false,
+      reports_harm: false,
     },
     {
       text: "On Saturday 28 Azar the IRGC again claimed that four ships hit mines on an 'unauthorized' route.",
@@ -42,6 +44,7 @@ const extraction: Extraction = {
       basis: "reported",
       attributed_to: "AFP",
       is_statement: true,
+      reports_harm: false,
     },
     {
       // Not in the text: must be dropped before anything is searched.
@@ -51,6 +54,7 @@ const extraction: Extraction = {
       basis: "reported",
       attributed_to: null,
       is_statement: false,
+      reports_harm: false,
     },
   ],
   safety: { deaths_or_injuries: false, names_private_individual: false },

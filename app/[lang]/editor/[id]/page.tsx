@@ -30,7 +30,8 @@ export default async function EditorAccountPage({ params }: PageProps<"/[lang]/e
       <p className="muted small">
         {t.saved}: {date.format(new Date(account.createdAt))} · {t.country}:{" "}
         {account.country ? dict.write.countries[account.country] : t.none} · {t.place}:{" "}
-        <bdi>{account.approxPlace ?? t.none}</bdi> · {t.eventDate}: {account.eventDate ?? t.none}
+        <bdi>{account.approxPlace ?? t.none}</bdi> · {t.eventDate}: {account.eventDate ?? t.none} · {t.signedIn}:{" "}
+        {t.signedInWith[account.phoneConfirmed ? "phone" : "passkey"]}
       </p>
 
       <section className="card stack">

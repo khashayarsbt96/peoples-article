@@ -61,10 +61,22 @@ export interface MyAccount {
   story: AccountStory | null;
 }
 
+/** A passkey, as far as it is needed to check a sign-in. */
+export interface Passkey {
+  /** The credential id, chosen by the writer's device (base64url). */
+  id: string;
+  contributorId: string;
+  /** base64url. Not a secret. */
+  publicKey: string;
+  counter: number;
+}
+
 /** A row of the editor list. */
 export interface EditorListItem {
   id: string;
   createdAt: string;
+  /** False for a writer who signed in with a passkey. */
+  phoneConfirmed: boolean;
   country: PilotCountry | null;
   title: string | null;
   preview: string;
@@ -77,6 +89,8 @@ export interface EditorListItem {
 export interface EditorAccount {
   id: string;
   contributorId: string;
+  /** False for a writer who signed in with a passkey. */
+  phoneConfirmed: boolean;
   createdAt: string;
   uiLocale: Locale;
   country: PilotCountry | null;
@@ -103,6 +117,16 @@ const previewOf = (text: string) => (text.length > PREVIEW_CHARS ? `${text.slice
 export interface Store {
   /** Find or create the contributor for a phone hash. Returns the contributor id. */
   upsertContributor(phoneHash: string, locale: Locale): Promise<string>;
+  /** Create a contributor without a number, known only by a new passkey. Returns the contributor id. */
+  createPasskeyContributor(passkey: Omit<Passkey, "contributorId">, locale: Locale): Promise<string>;
+  findPasskey(id: string): Promise<Passkey | null>;
+  setPasskeyCounter(id: string, counter: number): Promise<void>;
+  /** Contributors without a number created after this time (ISO). */
+  countPasskeyContributors(since: string): Promise<number>;
+  /** Whether this contributor has no confirmed number. */
+  isPasskeyContributor(contributorId: string): Promise<boolean>;
+  /** Accounts saved after this time (ISO) by contributors without a number. */
+  countPasskeyAccounts(since: string): Promise<number>;
   saveAccount(account: NewAccount): Promise<string>;
   /** Create or update the fact check record of an account. */
   saveCheck(accountId: string, update: CheckUpdate): Promise<void>;
@@ -144,6 +168,9 @@ function one<T>(value: T | T[] | null | undefined): T | null {
 
 type Row = Record<string, unknown>;
 
+/** Whether the writer of an account row confirmed a number. Only yes or no leaves this file. */
+const hasPhone = (row: Row) => (one(row.contributors as Row | Row[] | null)?.phone_hash ?? null) !== null;
+
 const STORY_COLUMNS = "story_accounts(stories(id, status, published_at))";
 
 function accountStory(row: Row): AccountStory | null {
@@ -164,6 +191,69 @@ class SupabaseStore implements Store {
       .single();
     if (error || !data) throw new Error("db: upsertContributor failed");
     return data.id as string;
+  }
+
+  async createPasskeyContributor(passkey: Omit<Passkey, "contributorId">, locale: Locale) {
+    const { data, error } = await this.sb.from("contributors").insert({ phone_hash: null, locale }).select("id").single();
+    if (error || !data) throw new Error("db: createPasskeyContributor failed");
+    const contributorId = data.id as string;
+    const saved = await this.sb
+      .from("passkeys")
+      .insert({ id: passkey.id, contributor_id: contributorId, public_key: passkey.publicKey, counter: passkey.counter });
+    if (saved.error) {
+      // Nobody could ever sign in to it, so don't leave it behind.
+      await this.sb.from("contributors").delete().eq("id", contributorId);
+      throw new Error("db: createPasskeyContributor key failed");
+    }
+    return contributorId;
+  }
+
+  async findPasskey(id: string) {
+    const { data, error } = await this.sb
+      .from("passkeys")
+      .select("id, contributor_id, public_key, counter")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw new Error("db: findPasskey failed");
+    return data
+      ? {
+          id: data.id as string,
+          contributorId: data.contributor_id as string,
+          publicKey: data.public_key as string,
+          counter: data.counter as number,
+        }
+      : null;
+  }
+
+  async setPasskeyCounter(id: string, counter: number) {
+    const { error } = await this.sb.from("passkeys").update({ counter }).eq("id", id);
+    if (error) throw new Error("db: setPasskeyCounter failed");
+  }
+
+  async countPasskeyContributors(since: string) {
+    const { count, error } = await this.sb
+      .from("contributors")
+      .select("id", { count: "exact", head: true })
+      .is("phone_hash", null)
+      .gte("created_at", since);
+    if (error || count === null) throw new Error("db: countPasskeyContributors failed");
+    return count;
+  }
+
+  async isPasskeyContributor(contributorId: string) {
+    const { data, error } = await this.sb.from("contributors").select("phone_hash").eq("id", contributorId).single();
+    if (error || !data) throw new Error("db: isPasskeyContributor failed");
+    return data.phone_hash === null;
+  }
+
+  async countPasskeyAccounts(since: string) {
+    const { count, error } = await this.sb
+      .from("accounts")
+      .select("id, contributors!inner(phone_hash)", { count: "exact", head: true })
+      .is("contributors.phone_hash", null)
+      .gte("created_at", since);
+    if (error || count === null) throw new Error("db: countPasskeyAccounts failed");
+    return count;
   }
 
   async saveAccount(a: NewAccount) {
@@ -248,7 +338,7 @@ class SupabaseStore implements Store {
     const { data, error } = await this.sb
       .from("accounts")
       .select(
-        `id, created_at, country, approved_title, approved_text, fact_checks(status, submission_kind), ${STORY_COLUMNS}`,
+        `id, created_at, country, approved_title, approved_text, contributors!inner(phone_hash), fact_checks(status, submission_kind), ${STORY_COLUMNS}`,
       )
       .neq("status", "withdrawn")
       .order("created_at", { ascending: false })
@@ -259,6 +349,7 @@ class SupabaseStore implements Store {
       return {
         id: row.id as string,
         createdAt: row.created_at as string,
+        phoneConfirmed: hasPhone(row),
         country: (row.country as PilotCountry | null) ?? null,
         title: (row.approved_title as string | null) ?? null,
         preview: previewOf(row.approved_text as string),
@@ -274,7 +365,7 @@ class SupabaseStore implements Store {
     const { data, error } = await this.sb
       .from("accounts")
       .select(
-        "id, contributor_id, created_at, ui_locale, country, approx_place, event_date, raw_text, approved_title, approved_text, polished_by_ai, status, fact_checks(status, attempts, provider, error, updated_at, report)",
+        "id, contributor_id, created_at, ui_locale, country, approx_place, event_date, raw_text, approved_title, approved_text, polished_by_ai, status, contributors!inner(phone_hash), fact_checks(status, attempts, provider, error, updated_at, report)",
       )
       .eq("id", accountId)
       .neq("status", "withdrawn")
@@ -286,6 +377,7 @@ class SupabaseStore implements Store {
     return {
       id: row.id as string,
       contributorId: row.contributor_id as string,
+      phoneConfirmed: hasPhone(row),
       createdAt: row.created_at as string,
       uiLocale: row.ui_locale as Locale,
       country: (row.country as PilotCountry | null) ?? null,
@@ -313,7 +405,8 @@ class SupabaseStore implements Store {
 export class MemoryStore implements Store {
   private contributors = new Map<string, string>();
   private joined = new Map<string, string>();
-  /** Contributors who signed in without a confirmed phone number (passkeys). */
+  private passkeys = new Map<string, Passkey>();
+  /** Contributors without a confirmed number: they signed in with a passkey. */
   readonly withoutPhone = new Set<string>();
   readonly accounts = new Map<string, NewAccount & { createdAt: string }>();
   readonly checks = new Map<string, ReturnType<typeof checkRow> & { created_at: string }>();
@@ -332,6 +425,37 @@ export class MemoryStore implements Store {
       this.joined.set(id, new Date().toISOString());
     }
     return id;
+  }
+
+  async createPasskeyContributor(passkey: Omit<Passkey, "contributorId">) {
+    if (this.passkeys.has(passkey.id)) throw new Error("db: createPasskeyContributor key failed");
+    const contributorId = randomUUID();
+    this.passkeys.set(passkey.id, { ...passkey, contributorId });
+    this.withoutPhone.add(contributorId);
+    this.joined.set(contributorId, new Date().toISOString());
+    return contributorId;
+  }
+
+  async findPasskey(id: string) {
+    const passkey = this.passkeys.get(id);
+    return passkey ? { ...passkey } : null;
+  }
+
+  async setPasskeyCounter(id: string, counter: number) {
+    const passkey = this.passkeys.get(id);
+    if (passkey) this.passkeys.set(id, { ...passkey, counter });
+  }
+
+  async countPasskeyContributors(since: string) {
+    return [...this.withoutPhone].filter((id) => this.joined.get(id)! >= since).length;
+  }
+
+  async isPasskeyContributor(contributorId: string) {
+    return this.withoutPhone.has(contributorId);
+  }
+
+  async countPasskeyAccounts(since: string) {
+    return [...this.accounts.values()].filter((a) => this.withoutPhone.has(a.contributorId) && a.createdAt >= since).length;
   }
 
   private storyOf(accountId: string): AccountStory | null {
@@ -401,6 +525,7 @@ export class MemoryStore implements Store {
         return {
           id,
           createdAt: a.createdAt,
+          phoneConfirmed: !this.withoutPhone.has(a.contributorId),
           country: a.country,
           title: a.approvedTitle,
           preview: previewOf(a.approvedText),
@@ -418,6 +543,7 @@ export class MemoryStore implements Store {
     return {
       id: accountId,
       contributorId: a.contributorId,
+      phoneConfirmed: !this.withoutPhone.has(a.contributorId),
       createdAt: a.createdAt,
       uiLocale: a.uiLocale,
       country: a.country,

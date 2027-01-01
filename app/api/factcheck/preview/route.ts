@@ -14,12 +14,12 @@ import { getSession } from "@/lib/session";
  * Demo link only: run the automatic fact check while the writer waits and
  * send back the full report, so the result can be tried out in the app. On
  * the real site this route does not exist (404): there the check runs in the
- * background and only editors see the details.
+ * background and only the owner sees the details.
  *
  * The demo keeps accounts in memory only, and the next request may reach a
  * server that never saw this one, so the writer's text is sent again here
  * rather than looked up. If the account is in this server's memory, the
- * result is stored with it too, for the "Your accounts" and editor screens.
+ * result is stored with it too, for the "Your accounts" and Manage pages.
  */
 
 // A check takes one to three minutes with Claude.

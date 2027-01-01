@@ -125,7 +125,7 @@ function eventRow(s: NewStory): Row {
 }
 
 /** Passkey writers have no phone hash in the database. */
-const phoneConfirmed = (contributor: unknown) => one(contributor).phone_hash !== null;
+const phoneConfirmed = (contributor: unknown) => typeof one(contributor).phone_hash === "string";
 
 /** A joined row comes back as an object or a one-item list, depending on the relation. */
 function one(value: unknown): Row {

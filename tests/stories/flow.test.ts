@@ -3,10 +3,10 @@ import type { z } from "zod";
 import { MemoryStore } from "@/lib/db";
 import type { AiResult, EvidenceSearch, FactCheckAI, ResearchRequest, StructuredModel } from "@/lib/factcheck/ai";
 import type { Claim, FactCheckReport, Research } from "@/lib/factcheck/types";
+import { writeArticle } from "@/lib/stories/article";
 import { advanceStory, placeWaiting } from "@/lib/stories/run";
-import { canListFalse } from "@/lib/stories/falseReport";
 import { publicFalseReport, publicTopics } from "@/lib/stories/public";
-import { ArticleSchema, FalseReportSchema, MatchSchema, type StoryRecord } from "@/lib/stories/types";
+import { ArticleSchema, FalseReportSchema, MatchSchema, PrivatePeopleSchema, type StoryRecord } from "@/lib/stories/types";
 
 /*
  * Accounts from many people going all the way to a published story, on the
@@ -58,10 +58,15 @@ class PretendAI implements StructuredModel, EvidenceSearch {
   duringNews: (() => Promise<void>) | null = null;
   falseFact = "Reuters reports that the drivers worked as usual.";
   falseWritten = 0;
-  namesPrivatePerson = false;
+  /** Independent outlets that report the news above. */
+  outlets = 3;
+  /** Private people a text still names, as the second AI sees it. */
+  privatePeople = (text: string): string[] => (text.includes("Dana Levi") ? ["Dana Levi"] : []);
+  reportsHarm = false;
+  prompts: string[] = [];
   body = "People there said drivers stopped work. About 200 took part.";
 
-  async generate<S extends z.ZodType>({ schema }: { schema: S }): Promise<AiResult<z.infer<S>>> {
+  async generate<S extends z.ZodType>({ schema, prompt }: { schema: S; prompt: string }): Promise<AiResult<z.infer<S>>> {
     const answer = () => {
       if ((schema as unknown) === MatchSchema) {
         this.compared += 1;
@@ -75,29 +80,31 @@ class PretendAI implements StructuredModel, EvidenceSearch {
       }
       if ((schema as unknown) === ArticleSchema) {
         this.written += 1;
+        this.prompts.push(prompt);
         const all = (text: string) => ({ en: text, fa: text, he: text });
         return {
           headline: all("Bus strike in Haifa"),
           summary: all("Drivers stopped work."),
           body: all(this.body),
-          reports_deaths_or_injuries: false,
+          reports_deaths_or_injuries: this.reportsHarm,
           names_private_individual: false,
         };
       }
       if ((schema as unknown) === FalseReportSchema) {
         this.falseWritten += 1;
         const all = (text: string) => ({ en: text, fa: text, he: text });
-        return { claim: all("Bus drivers in Haifa stopped work."), fact: all(this.falseFact), names_private_individual: this.namesPrivatePerson };
+        return { claim: all("Bus drivers in Haifa stopped work."), fact: all(this.falseFact), names_private_individual: false };
       }
+      if ((schema as unknown) === PrivatePeopleSchema) return { private_people: this.privatePeople(prompt) };
       const yes = this.news === "confirmed";
       const no = this.news === "contradicted";
       return {
-        sources: yes || no ? [{ id: "S1", origin: "Reuters" }] : [],
-        verdicts: ["C1", "C2"].map((claim_id) => ({
+        sources: [],
+        verdicts: ["C1", "C2", "C3"].map((claim_id) => ({
           claim_id,
           result: this.news,
           supporting_source_ids: yes ? ["S1"] : [],
-          contradicting_source_ids: no ? ["S1"] : [],
+          contradicting_source_ids: no ? ["S1", "S2", "S3"] : [],
           explanation: "",
           correction: no ? "The drivers worked as usual." : null,
         })),
@@ -110,10 +117,8 @@ class PretendAI implements StructuredModel, EvidenceSearch {
     this.searches.push(request);
     await this.duringNews?.();
     if (this.failNews) return { ok: false, reason: "error" };
-    const sources =
-      this.news !== "no_coverage"
-        ? [{ url: "https://www.reuters.com/x", title: "x", publishedAt: null, quotes: ["x"] }]
-        : [];
+    const urls = ["https://www.reuters.com/x", "https://www.bbc.com/x", "https://www.haaretz.com/x"].slice(0, this.outlets);
+    const sources = this.news === "no_coverage" ? [] : urls.map((url) => ({ url, title: "x", publishedAt: null, quotes: ["x"] }));
     return { ok: true, value: { notes: "", sources, searches: 2 } };
   }
 }
@@ -137,10 +142,12 @@ afterEach(() => {
 });
 
 /** A new person signs up and saves an account in their own words, 20 minutes after the last one. */
-async function write(over: Partial<FactCheckReport> = {}): Promise<string> {
+async function write(over: Partial<FactCheckReport> = {}, passkey = false): Promise<string> {
   vi.setSystemTime(Date.now() + 20 * 60_000);
   const n = ++count;
-  const contributorId = await memory.upsertContributor(`phone-${n}`);
+  const contributorId = passkey
+    ? await memory.createPasskeyContributor({ id: `key-${n}`, publicKey: "x", counter: 0 })
+    : await memory.upsertContributor(`phone-${n}`);
   const id = await memory.saveAccount({
     contributorId,
     uiLocale: "he",
@@ -161,12 +168,17 @@ async function move(maxChecksPerDay = 10) {
     await advanceStory(id, memory.stories, ai, { maxChecksPerDay });
   }
 }
-async function people(n: number, over: Partial<FactCheckReport> = {}) {
+async function people(n: number, over: Partial<FactCheckReport> = {}, passkey = false) {
   for (let i = 0; i < n; i++) {
-    await write(over);
+    await write(over, passkey);
     await move();
   }
 }
+async function daysLater(days: number) {
+  vi.setSystemTime(Date.now() + days * 24 * 60 * 60_000 + 60 * 60_000);
+  await advanceStory((await onlyStory()).id, memory.stories, ai, { maxChecksPerDay: 10 });
+}
+const HURT = { safety: { deaths_or_injuries: true, names_private_individual: false } };
 const onlyStory = async () => {
   const all = await memory.stories.listForEditor(10);
   expect(all).toHaveLength(1);
@@ -220,17 +232,87 @@ describe("from accounts to a published story", () => {
     expect(pretend.written).toBe(2);
   });
 
-  it("holds a story with deaths or injuries until an editor says yes", async () => {
-    await people(14);
-    await people(1, { safety: { deaths_or_injuries: true, names_private_individual: false } });
-    const held = await onlyStory();
-    expect(held).toMatchObject({ status: "held_for_review", reasons: ["needs_editor_before_publishing"], publishedAt: null });
-    expect(held.article?.headline.en).toBe("Bus strike in Haifa"); // ready for the editor to read
+  it("keeps a story with deaths or injuries off the site until the news confirms it, however many people agree", async () => {
+    pretend.news = "no_coverage";
+    await people(1, HURT);
+    await people(34);
+    expect(await onlyStory()).toMatchObject({ status: "held_for_review", reasons: ["harm_needs_news"], publishedAt: null });
+    expect(pretend.written).toBe(0);
 
-    await memory.stories.updateStory(held.id, { editorDecision: "publish" });
-    await advanceStory(held.id, memory.stories, ai, { maxChecksPerDay: 10 });
-    expect((await onlyStory()).publishedAt).not.toBeNull();
-    expect(pretend.written).toBe(1); // the text the editor read is the text that is published
+    pretend.news = "confirmed";
+    await daysLater(3);
+    expect(await onlyStory()).toMatchObject({ status: "verified", publishedAt: expect.any(String) });
+  });
+
+  it("leaves new, unconfirmed injuries out of a story that is already live", async () => {
+    pretend.news = "no_coverage";
+    await people(30);
+    const before = await onlyStory();
+    expect(before.publishedAt).not.toBeNull();
+    const hurt = { ...claim("C2", "A driver was hurt.", "detail"), harm: true };
+    // The pretend AI links a second claim to C2, so give this one no link: it becomes a claim of its own.
+    await people(12, { ...HURT, claims: [report().claims[0], claim("C2", "About 200 drivers took part.", "detail"), hurt] });
+    const after = await onlyStory();
+    expect(after).toMatchObject({ publishedAt: before.publishedAt, article: before.article, reasons: ["harm_needs_news"] });
+  });
+
+  it("gives the writing AI a death or injury only when the news confirms it", async () => {
+    pretend.news = "no_coverage";
+    await people(30);
+    const live = await onlyStory();
+    const claims = [...live.claims, { id: "C3", role: "detail" as const, text: "A driver was hurt.", versions: [], harm: true }];
+    const tallies = [...live.evaluation!.tallies, { claimId: "C3", people: 20, against: 0, shared: true, disputed: false }];
+    const write = async (result: "confirmed" | "no_coverage") => {
+      const verdicts = [...live.check!.verdicts, { ...live.check!.verdicts[0], claimId: "C3", result }];
+      await writeArticle({ ...live, claims }, { ...live.evaluation!, harm: true, tallies }, { ...live.check!, verdicts }, ai, new Date());
+      return pretend.prompts.at(-1);
+    };
+    expect(await write("no_coverage")).not.toContain("A driver was hurt.");
+    expect(await write("confirmed")).toContain("A driver was hurt.");
+  });
+
+  it("does not publish an article that says someone was hurt when the facts don't", async () => {
+    pretend.reportsHarm = true;
+    await people(15);
+    expect(pretend.written).toBe(2);
+    expect(await onlyStory()).toMatchObject({ reasons: ["article_harm_unconfirmed"], publishedAt: null });
+  });
+
+  it("has a private person's name taken out, and publishes", async () => {
+    pretend.body = "Dana Levi stopped work with the others.";
+    const clean = pretend.generate.bind(pretend);
+    vi.spyOn(pretend, "generate").mockImplementation(async (request) => {
+      if (request.prompt.includes("An earlier version")) pretend.body = "A driver stopped work with the others.";
+      return clean(request);
+    });
+    await people(15, { safety: { deaths_or_injuries: false, names_private_individual: true } });
+    const story = await onlyStory();
+    expect(story).toMatchObject({ status: "verified", publishedAt: expect.any(String) });
+    expect(JSON.stringify(story.article)).not.toContain("Dana Levi");
+    expect(pretend.prompts[1]).toContain("Dana Levi"); // told what to leave out
+  });
+
+  it("does not publish when the name can't be taken out, and tries three times, a day apart", async () => {
+    pretend.body = "Dana Levi stopped work with the others.";
+    await people(15);
+    expect(await onlyStory()).toMatchObject({ status: "held_for_review", reasons: ["article_names_private_person"], publishedAt: null });
+    expect(pretend.written).toBe(2);
+    await people(2); // more accounts don't cost more tries
+    expect(pretend.written).toBe(2);
+    await daysLater(1);
+    await daysLater(1);
+    await daysLater(1);
+    expect(pretend.written).toBe(6);
+    expect((await onlyStory()).publishedAt).toBeNull();
+  });
+
+  it("does not publish when the check for names gives no answer", async () => {
+    const answer = pretend.generate.bind(pretend);
+    vi.spyOn(pretend, "generate").mockImplementation(async (request) =>
+      (request.schema as unknown) === PrivatePeopleSchema ? { ok: false, reason: "error" } : answer(request),
+    );
+    await people(15);
+    expect(await onlyStory()).toMatchObject({ status: "gathering", reasons: ["article_waiting"], publishedAt: null, article: null });
   });
 
   it("never publishes an article with a number nobody gave", async () => {
@@ -244,12 +326,26 @@ describe("from accounts to a published story", () => {
     });
   });
 
-  it("stays rejected when more accounts arrive", async () => {
+  it("stays down when more accounts arrive after the owner took it down", async () => {
     await people(15);
     const { id } = await onlyStory();
-    await memory.stories.updateStory(id, { editorDecision: "reject", status: "not_published", publishedAt: null });
+    await memory.stories.updateStory(id, { takenDown: true, status: "not_published", publishedAt: null });
     await people(3);
     expect(await onlyStory()).toMatchObject({ status: "not_published", publishedAt: null });
+  });
+
+  it("comes off the site when the news contradicts it, and back when the news corrects itself", async () => {
+    pretend.news = "no_coverage";
+    await people(30);
+    expect((await onlyStory()).publishedAt).not.toBeNull();
+    pretend.news = "contradicted";
+    await daysLater(1);
+    expect(await onlyStory()).toMatchObject({ status: "held_for_review", reasons: ["outside_contradicted"], publishedAt: null });
+    pretend.news = "confirmed";
+    await daysLater(3);
+    const story = await onlyStory();
+    expect(story).toMatchObject({ status: "verified", publishedAt: expect.any(String) });
+    expect(story.log.map((l) => l.kind)).toEqual(["published", "taken_down", "published"]);
   });
 
   it("counts people who write while the news check is running", async () => {
@@ -267,9 +363,9 @@ describe("from accounts to a published story", () => {
     expect(pretend.searches).toHaveLength(1);
   });
 
-  it("does not publish a story an editor rejected while the news check was running", async () => {
+  it("does not publish a story the owner took down while the news check was running", async () => {
     pretend.duringNews = async () => {
-      await memory.stories.updateStory((await onlyStory()).id, { editorDecision: "reject", status: "not_published" });
+      await memory.stories.updateStory((await onlyStory()).id, { takenDown: true, status: "not_published" });
     };
     await people(15);
     expect(await onlyStory()).toMatchObject({ status: "not_published", publishedAt: null });
@@ -323,28 +419,61 @@ describe("from accounts to a published story", () => {
   });
 });
 
-/** What the editor's "Put it on the Fake news page" button saves. */
-const confirmFalse = (s: StoryRecord) =>
-  memory.stories.updateStory(s.id, {
-    editorDecision: "reject",
-    status: "not_published",
-    publishedAt: null,
-    check: { ...s.check!, falseReport: { ...s.check!.falseReport!, listedAt: new Date().toISOString() } },
+describe("stories that lean on passkey writers", () => {
+  it("are published at 30 people with the news, counting confirmed people too", async () => {
+    await people(10);
+    await people(19, {}, true);
+    expect(pretend.searches).toHaveLength(0);
+    expect(await onlyStory()).toMatchObject({ status: "gathering", evaluation: { people: 29, confirmedPeople: 10, withPasskeys: true } });
+    await people(1, {}, true);
+    expect(await onlyStory()).toMatchObject({ status: "verified", publishedAt: expect.any(String), evaluation: { people: 30 } });
   });
+
+  it("are never published without the news", async () => {
+    pretend.news = "no_coverage";
+    await people(40, {}, true);
+    expect(await onlyStory()).toMatchObject({ status: "gathering", reasons: ["passkeys_need_news"], publishedAt: null });
+  });
+
+  it("can use only half of the day's news checks", async () => {
+    for (let i = 0; i < 30; i++) await write({}, true);
+    await move(1);
+    expect(pretend.searches).toHaveLength(0);
+    await advanceStory((await onlyStory()).id, memory.stories, ai, { maxChecksPerDay: 2 });
+    expect(pretend.searches).toHaveLength(1);
+  });
+
+  it("never gain weight, even after the news confirms one", async () => {
+    await people(30, {}, true);
+    const verified = vi.spyOn(memory.stories, "verifiedStories");
+    await advanceStory((await onlyStory()).id, memory.stories, ai, { maxChecksPerDay: 10 });
+    expect(verified).toHaveBeenCalledWith([], expect.anything());
+  });
+
+  it("take the place and summary of the first confirmed writer who joins", async () => {
+    const elsewhere = { type: "strike", place: "Haifa, 12 Port Street", country: "IL", date: "2026-12-10" } as const;
+    await people(2, { event: elsewhere, eventSummary: "Riot in Haifa." }, true);
+    expect(await onlyStory()).toMatchObject({ place: "Haifa, 12 Port Street", summary: "Riot in Haifa." });
+    await people(1);
+    expect(await onlyStory()).toMatchObject({ place: "Haifa", summary: "Bus drivers stopped work in Haifa." });
+  });
+});
+
 const falsePage = async () => (await memory.stories.listFalse(10)).flatMap((s) => publicFalseReport(s, "en") ?? []);
 
 describe("the Fake news page", () => {
-  it("lists a claim only after the news contradicts it and an editor confirms it", async () => {
+  it("lists a claim by itself when three outlets contradict it", async () => {
     pretend.news = "contradicted";
-    await people(15);
-    const held = await onlyStory();
-    expect(held).toMatchObject({ status: "held_for_review", reasons: ["outside_contradicted"], article: null });
-    expect(held.check?.falseReport).toMatchObject({ listedAt: null, problems: [] }); // ready for the editor to read
+    await people(14);
     expect(await falsePage()).toEqual([]);
-
-    await confirmFalse(held);
+    await people(1);
+    expect(await onlyStory()).toMatchObject({ status: "held_for_review", reasons: ["outside_contradicted"], article: null });
     expect(await falsePage()).toMatchObject([
-      { claim: "Bus drivers in Haifa stopped work.", fact: pretend.falseFact, sources: [{ outlet: "Reuters" }] },
+      {
+        claim: "Bus drivers in Haifa stopped work.",
+        fact: pretend.falseFact,
+        sources: [{ outlet: "Reuters" }, { outlet: "BBC" }, { outlet: "Haaretz" }],
+      },
     ]);
     // More people saying the same neither removes it nor costs anything.
     await people(2);
@@ -355,9 +484,27 @@ describe("the Fake news page", () => {
   it("never treats missing news coverage as false", async () => {
     pretend.news = "no_coverage";
     await people(16);
-    const story = await onlyStory();
     expect(pretend.falseWritten).toBe(0);
-    expect(canListFalse(story)).toBe(false);
+    expect(await falsePage()).toEqual([]);
+  });
+
+  it("only keeps the story off the site when two outlets contradict it", async () => {
+    pretend.news = "contradicted";
+    pretend.outlets = 2;
+    await people(30);
+    expect(await onlyStory()).toMatchObject({ status: "held_for_review", reasons: ["outside_contradicted"], publishedAt: null });
+    expect(pretend.falseWritten).toBe(0);
+    expect(await falsePage()).toEqual([]);
+  });
+
+  it("loses an entry that the owner takes down, for good", async () => {
+    pretend.news = "contradicted";
+    await people(15);
+    await memory.stories.updateStory((await onlyStory()).id, { takenDown: true, status: "not_published" });
+    expect(await falsePage()).toEqual([]);
+    await daysLater(3);
+    expect(await falsePage()).toEqual([]);
+    expect(publicFalseReport(await onlyStory(), "en")).toBeNull();
   });
 
   it("drops the text when a newer news check no longer contradicts the story", async () => {
@@ -371,31 +518,28 @@ describe("the Fake news page", () => {
     expect(story.check?.falseReport).toBeUndefined();
   });
 
-  it("never lets an old news check overwrite a newer one when a claim is listed", async () => {
+  it("never lets an old news check overwrite a newer one", async () => {
     pretend.news = "contradicted";
     await people(15);
-    const seen = await onlyStory(); // what the editor's page loaded
+    const old = await onlyStory();
     pretend.news = "confirmed";
-    vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
-    await advanceStory(seen.id, memory.stories, ai, { maxChecksPerDay: 10 });
-
-    const listed = { ...seen.check!, falseReport: { ...seen.check!.falseReport!, listedAt: new Date().toISOString() } };
-    const patch = { editorDecision: "reject", publishedAt: null, check: listed } as const;
-    expect(await memory.stories.updateStory(seen.id, patch, { ifCheckedAt: seen.check!.checkedAt })).toBe(false);
-    expect(await onlyStory()).toMatchObject({ status: "verified", editorDecision: null, check: { outside: { result: "confirmed" } } });
+    await daysLater(1);
+    expect(await memory.stories.updateStory(old.id, { check: old.check }, { ifCheckedAt: old.check!.checkedAt })).toBe(false);
+    expect(await onlyStory()).toMatchObject({ status: "verified", check: { outside: { result: "confirmed" } } });
     expect(await falsePage()).toEqual([]);
   });
 
-  it("refuses a text that names a private person, and flags numbers nobody gave", async () => {
+  it("refuses a text that names a private person or has numbers nobody gave", async () => {
     pretend.news = "contradicted";
-    pretend.namesPrivatePerson = true;
-    pretend.falseFact = "Reuters reports that 47 drivers worked as usual.";
+    pretend.falseFact = "Reuters reports that Dana Levi and 47 drivers worked as usual.";
     await people(15);
     const story = await onlyStory();
     expect(pretend.falseWritten).toBe(2); // one more try
-    expect(story.check?.falseReport?.problems).toEqual(["numbers_unsupported", "names_private_person"]);
-    expect(canListFalse(story)).toBe(false);
-    await confirmFalse(story); // even if it were saved as listed
+    expect(story.check?.falseReport).toMatchObject({ problems: ["numbers_unsupported", "names_private_person"], listedAt: null });
+    expect(await falsePage()).toEqual([]);
+    // Not even if it were saved as listed.
+    const listed = { ...story.check!, falseReport: { ...story.check!.falseReport!, listedAt: new Date().toISOString() } };
+    await memory.stories.updateStory(story.id, { check: listed });
     expect(await falsePage()).toEqual([]);
   });
 });
@@ -419,15 +563,23 @@ describe("the On review page", () => {
 
   it("never lists a topic where someone was hurt or a private person is named, even while gathering", async () => {
     await people(5);
-    await people(1, { safety: { deaths_or_injuries: true, names_private_individual: false } });
+    await people(1, HURT);
     expect(await onlyStory()).toMatchObject({ status: "gathering" });
     expect(await topics()).toEqual([]);
+  });
+
+  it("counts only people with a confirmed number", async () => {
+    await people(20, {}, true);
+    await people(4);
+    expect(await topics()).toEqual([]);
+    await people(1);
+    expect(await topics()).toHaveLength(1);
   });
 
   it("gives two stories alike in kind, country and week one line", async () => {
     await people(5);
     const story = await onlyStory();
     expect(publicTopics([story, { ...story, id: "another", place: "Eilat", eventDate: "2026-12-12" }])).toHaveLength(1);
-    expect(publicTopics([{ ...story, editorDecision: "publish" }])).toEqual([]);
+    expect(publicTopics([{ ...story, takenDown: true }])).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@ import { outsideOf, type Evaluation, type StoryRecord, type StoryState } from ".
 /*
  * What happens to a story next. The scores and the news check go in, one
  * status comes out (validation design, step 6). The AI never decides this, and
- * since 1 January 2027 no editor does either (Khashayar's decision): whatever
+ * since 1 January 2027 no editor does either, by the owner's decision: whatever
  * used to wait for one now stays off the site until the rules are met. The
  * owner can only take a story down.
  */
