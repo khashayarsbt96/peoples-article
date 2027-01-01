@@ -81,7 +81,8 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 |---|---|
 | `SESSION_SECRET`, `PHONE_HASH_PEPPER` | Generate each with `openssl rand -base64 48`. Back up the pepper: changing it gives every contributor a new identity. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Twilio console → Verify → create a service |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API |
+| `SUPABASE_URL` | Supabase → **Connect** (top of the project page) → Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API Keys → **Secret key** (starts with `sb_secret_`). It replaces the older `service_role` key, which Supabase is retiring in early 2027 |
 | `ANTHROPIC_API_KEY` | Claude Console (platform.claude.com) → API keys. Used for the writing assistant and the fact check |
 | `CLAUDE_POLISH_MODEL` | Optional, defaults to `claude-sonnet-5-5` |
 | `CLAUDE_READ_MODEL` | Optional, reads and compares accounts, defaults to `claude-sonnet-5-6` |
@@ -91,7 +92,7 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 | `CRON_SECRET` | Generate a random string of letters and numbers (at least 16). Vercel sends it to the scheduled job |
 | `EDITOR_IDS` | Private IDs of the editors, separated by commas. Each person finds theirs at the bottom of their "Your accounts" page |
 
-Database: run [supabase/migrations/0001_init.sql](supabase/migrations/0001_init.sql) then [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql) and [0003_stories.sql](supabase/migrations/0003_stories.sql) in the Supabase SQL editor (or `supabase db push`). Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
+Database: run [0001_init.sql](supabase/migrations/0001_init.sql), [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql), [0003_stories.sql](supabase/migrations/0003_stories.sql) and [0004_server_access.sql](supabase/migrations/0004_server_access.sql), in that order, in the Supabase SQL editor (or `supabase db push`). When creating the project, leave **Enable Data API** on, because the server talks to the database through it. Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
 
 ## Privacy design
 
@@ -99,7 +100,7 @@ Contributor safety is the top risk, so:
 
 - **No phone numbers in our database.** Sign-in goes straight to Twilio Verify; we keep only `HMAC(number, pepper)`. We deliberately do not use Supabase's built-in phone login, because it stores the number in plain text. (Twilio itself keeps verification logs; review its data retention settings.)
 - No names, emails or IP addresses are stored. IPs are used in memory for rate limiting only.
-- Row Level Security is on with no policies, so the public Supabase key can read nothing; only the server uses the service role key.
+- Row Level Security is on with no policies, so the public Supabase key can read nothing; only the server uses the secret (service role) key.
 - Account text is never written to server logs, and errors from Twilio are not logged because they contain the number.
 - Only the account text, rough place and date are sent to the AI; never the phone number or contributor id.
 - Fact-check web searches are about the public event only; the instructions forbid putting the writer's personal details or a private person's name in a query.
