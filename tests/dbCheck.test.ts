@@ -49,7 +49,7 @@ describe("database check", () => {
     const { checkDatabase } = await load({ SUPABASE_URL: "https://abc.supabase.co", SUPABASE_SERVICE_ROLE_KEY: KEY });
     const result = await checkDatabase();
     expect(result.ok).toBe(false);
-    expect(fetch).toHaveBeenCalledTimes(7);
+    expect(fetch).toHaveBeenCalledTimes(8);
     expect(JSON.stringify(result)).not.toContain(KEY);
     expect(result.steps.at(-1)?.text).toContain("[hidden]");
   });

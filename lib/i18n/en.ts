@@ -24,7 +24,7 @@ const en = {
     about:
       "The stories on this site come from people who write to us about things they saw or lived through themselves. They are responsible for what they send. An AI compares their accounts, checks them against the news and writes the articles. When enough accounts agree, a story can be published automatically. An editor decides on some of them. A label on each article says whether news sources confirm it. The site's owner does not write the accounts or the articles, and they do not express the owner's personal views. Articles can contain mistakes.",
     privacyTitle: "How we protect you",
-    privacy1: "We never store your phone number. We keep only a scrambled (hashed) copy to recognise you.",
+    privacy1: "We never store your phone number. We keep only a scrambled (hashed) copy to recognise you. You can also sign in with a passkey, without giving a number.",
     privacy2: "Your name is never shown. Published stories show only how many people reported them.",
     privacy3: "Do not include names, addresses or anything that could identify you or others.",
   },
@@ -107,7 +107,7 @@ const en = {
     people: "People who sent these claims may have been honestly mistaken. We never show who they are.",
   },
   login: {
-    title: "Sign in with your phone",
+    title: "Sign in",
     explain:
       "We send a one-time code by SMS. Foreign and virtual numbers are fine. We do not store your number.",
     demoExplain: "For trying the demo: no text message is sent. Enter any number and the code 000000.",
@@ -121,12 +121,24 @@ const en = {
     verifying: "Checking…",
     telegram: {
       explain:
-        "Telegram shares your number with us, to show that you are a real person. We never store it. Telegram may say that we also get your name and photo, but we don't ask for them or keep them.",
+        "Telegram gives us your number, which shows that you are a real person. It also sends us your Telegram profile (name, username, photo and ID), although we don't ask for it. We save none of this, only a scrambled copy of your number.",
       trace:
         "After you sign in, Telegram sends you a message that names this website, with the time and your rough location. If someone else might look at your phone, delete that message. Then open Settings → Devices in Telegram and end the session called “Telegram Widgets”.",
       button: "Continue with Telegram",
       or: "or get a code by text message",
-      orDemo: "or try it without Telegram",
+      orDemo: "or try the demo without either",
+    },
+    passkey: {
+      heading: "or without a phone number",
+      explain: "A passkey is a key that your phone or computer makes and keeps for you. You open it with your fingerprint, face or screen lock. It gives us no name, number or email.",
+      trace:
+        "Your device saves the passkey in its password list under this website's name, and may copy it to your Apple or Google account. Anyone who can unlock your device can find it there. If you delete it or lose it, you can't get back into your account here.",
+      rule:
+        "A passkey doesn't show that you are a separate person, so a story from passkey writers is published only if 30 accounts agree and news outlets confirm it.",
+      demo: "Demo: passkeys are soon forgotten here, so an old one may stop working. You can delete it from your device afterwards.",
+      create: "Create a passkey",
+      use: "I already have a passkey",
+      waiting: "Waiting for your device…",
     },
     errors: {
       invalid_phone: "Please enter the full number starting with + and the country code.",
@@ -136,6 +148,11 @@ const en = {
       telegram_no_phone:
         "Telegram did not share your phone number. Please try again and allow sharing it. We do not store it.",
       telegram_failed: "Signing in with Telegram did not work. Please try again.",
+      passkey_cancelled: "No passkey was used. Please try again, or create one first.",
+      passkey_unsupported: "This browser can't use passkeys. Please open this page in Chrome, Safari or another main browser.",
+      passkey_unknown: "We don't know this passkey. Please create a new one.",
+      passkey_failed: "Signing in with the passkey did not work. Please try again.",
+      passkey_limit: "No more new passkeys can be made today. Please try again tomorrow, or use Telegram.",
       not_configured: "Sign-in is not set up yet on this server.",
       generic: "Something went wrong. Please try again.",
     },
@@ -145,7 +162,7 @@ const en = {
     botWelcome:
       "Tell me what happened, in your own words and your own language. Include what you saw, where (city or area is enough) and when. Leave out names and anything that could identify you.",
     placeholder: "Write your account here…",
-    signInNote: "Before the draft is made, you will be asked to sign in with your phone number.",
+    signInNote: "Before the draft is made, you will be asked to sign in.",
     responsibility: "You are responsible for what you write. Write only what you saw or lived through yourself.",
     countryLabel: "Country",
     countryNone: "Choose…",
@@ -289,6 +306,9 @@ const en = {
     empty: "No accounts yet.",
     columns: { date: "Saved", account: "Account", kind: "Kind", status: "Reading", story: "Story" },
     kinds: { first_hand: "First-hand", news_report: "News report", hearsay: "Heard from others" },
+    signedIn: "Signed in with",
+    signedInWith: { phone: "a confirmed phone number", passkey: "a passkey, no phone number" },
+    passkeyChip: "Passkey",
     checkStates: {
       pending: "Waiting to be read",
       done: "Read",

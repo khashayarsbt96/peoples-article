@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const ORIGIN = "https://example.test";
@@ -115,5 +115,72 @@ describe("finishTelegram", () => {
     expect((await finish(phone, { aud: "999" })).result).toEqual(failed);
     expect((await finish(phone, { iss: "https://evil.test" })).result).toEqual(failed);
     expect((await finish(phone, { status: 400 })).result).toEqual(failed);
+  });
+});
+
+describe("the whole sign-in", () => {
+  // Every field the real Telegram sent on January 1, 2027, with made-up values.
+  const profile = {
+    id: 5550001,
+    name: "Sara Example",
+    given_name: "Sara",
+    family_name: "Example",
+    preferred_username: "sara_example",
+    picture: "https://t.me/i/sara.jpg",
+  };
+
+  it("saves only the hash, and lets nothing else reach the database, cookies or logs", async () => {
+    const jar = new Map<string, string>([["pa_tg", "the-state.the-verifier.fa"]]);
+    const upsert = vi.fn(async (_hash: string, _lang: string) => "contributor-1");
+    vi.stubEnv("DEMO_MODE", "true"); // the mode that logs the most
+    vi.resetModules();
+    vi.doMock("next/headers", () => ({
+      headers: async () => new Headers(),
+      cookies: async () => ({
+        get: (k: string) => (jar.has(k) ? { value: jar.get(k) } : undefined),
+        set: (k: string, v: string) => jar.set(k, v),
+        delete: (o: { name: string }) => jar.delete(o.name),
+      }),
+    }));
+    vi.doMock("@/lib/db", () => ({ getStore: () => ({ upsertContributor: upsert }) }));
+    const logged: unknown[][] = [];
+    for (const m of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, m).mockImplementation((...a) => void logged.push(a));
+    }
+
+    const jwk = { ...(await exportJWK(keys.publicKey)), alg: "RS256", kid: "k" };
+    const idToken = await new SignJWT({ ...profile, phone_number: "989123456789", phone_number_verified: true })
+      .setProtectedHeader({ alg: "RS256", kid: "k" })
+      .setIssuer("https://oauth.telegram.org")
+      .setAudience("12345")
+      .setSubject("5550001")
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(keys.privateKey);
+    vi.stubGlobal("fetch", async (url: string | URL) =>
+      Response.json(String(url).endsWith("/token") ? { id_token: idToken, access_token: "secret-token" } : { keys: [jwk] }),
+    );
+
+    const { NextRequest } = await import("next/server");
+    const { GET } = await import("@/app/api/auth/telegram/callback/route");
+    const res = await GET(
+      new NextRequest(`${ORIGIN}/api/auth/telegram/callback?state=the-state&code=the-code`, {
+        headers: { cookie: "pa_tg=the-state.the-verifier.fa" },
+      }),
+    );
+    vi.doUnmock("next/headers");
+    vi.doUnmock("@/lib/db");
+
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/fa`);
+    expect(upsert.mock.calls).toEqual([[expect.stringMatching(/^[0-9a-f]{64}$/), "fa"]]);
+    expect([...jar.keys()]).toEqual(["pa_session"]);
+    const session = Buffer.from(jar.get("pa_session")!.split(".")[1]!, "base64url").toString();
+    expect(Object.keys(JSON.parse(session)).sort()).toEqual(["exp", "iat", "sub"]);
+
+    const everything = JSON.stringify([logged, upsert.mock.calls, session, [...res.headers]]);
+    expect(logged).toHaveLength(1);
+    for (const value of [...Object.values(profile).map(String), "989123456789", "secret-token", idToken]) {
+      expect(everything).not.toContain(value);
+    }
   });
 });

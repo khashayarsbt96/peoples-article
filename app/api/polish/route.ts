@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { PolishRequest } from "@/lib/accountInput";
 import { newNumbers } from "@/lib/factGuard";
-import { jsonError, sameOrigin } from "@/lib/http";
+import { clientIp, jsonError, sameOrigin } from "@/lib/http";
 import { polishAccount } from "@/lib/polish";
 import { rateLimit } from "@/lib/rateLimit";
 import { getSession } from "@/lib/session";
@@ -11,6 +11,8 @@ export async function POST(request: Request) {
   const contributorId = await getSession();
   if (!contributorId) return jsonError("unauthorized", 401);
   if (!rateLimit(`polish:${contributorId}`, 20, 60 * 60_000)) return jsonError("rate_limited", 429);
+  // One person can have many passkeys, so there is a limit per connection too.
+  if (!rateLimit(`polish:ip:${await clientIp()}`, 60, 60 * 60_000)) return jsonError("rate_limited", 429);
 
   const parsed = PolishRequest.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("invalid_input", 400);

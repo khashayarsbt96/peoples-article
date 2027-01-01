@@ -24,6 +24,11 @@ export const env = {
   telegramClientId: read("TELEGRAM_CLIENT_ID"),
   telegramClientSecret: read("TELEGRAM_CLIENT_SECRET"),
 
+  /** Most new passkey writers in any 24 hours. Passkeys are free to make, so this limits the AI bill. */
+  maxNewPasskeysPerDay: Number(read("MAX_NEW_PASSKEYS_PER_DAY") ?? 100) || 0,
+  /** Most accounts from passkey writers read by the AI right away in any 24 hours. */
+  maxPasskeyReadsPerDay: Number(read("MAX_PASSKEY_READS_PER_DAY") ?? 100) || 0,
+
   supabaseUrl: read("SUPABASE_URL"),
   supabaseServiceRoleKey: read("SUPABASE_SERVICE_ROLE_KEY"),
 

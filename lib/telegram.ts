@@ -38,7 +38,8 @@ export function beginTelegram(origin: string): { url: string; state: string; ver
     client_id: env.telegramClientId!,
     redirect_uri: callbackUrl(origin),
     response_type: "code",
-    // Only the number. We do not ask for the name, username or picture.
+    // The least we can ask for. Telegram still sends the name, username,
+    // picture and account id (seen January 1, 2027); finishTelegram drops them.
     scope: "openid phone",
     state,
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
@@ -87,8 +88,8 @@ export async function finishTelegram(
       algorithms: ["RS256", "ES256"],
       requiredClaims: ["exp", "sub"],
     });
-    // Demo only: the names of the fields Telegram sent, never their values, to
-    // check that it sends no more than we ask for. Only the number is read.
+    // Telegram sends the profile too, unasked. Only the number may leave this
+    // function. In demo mode, log the names of the fields, never their values.
     if (env.demoMode) console.info(`telegram: fields received: ${Object.keys(payload).sort().join(", ")}`);
     if (payload.phone_number_verified === false) return { ok: false, reason: "no_phone" };
     const phone = phoneFromClaim(payload.phone_number);
