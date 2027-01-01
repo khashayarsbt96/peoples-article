@@ -4,7 +4,7 @@ const en = {
     description: "First-hand accounts from people living the news, written up as articles.",
   },
   demo: {
-    banner: "Demo version: no SMS is sent and nothing is kept. Sign in with any number and the code 000000.",
+    banner: "Demo version: nothing you write here is saved.",
     draftNotice: "Demo: the AI assistant is not connected yet, so this \"draft\" is just your original text.",
   },
   nav: {
@@ -110,6 +110,7 @@ const en = {
     title: "Sign in with your phone",
     explain:
       "We send a one-time code by SMS. Foreign and virtual numbers are fine. We do not store your number.",
+    demoExplain: "For trying the demo: no text message is sent. Enter any number and the code 000000.",
     phoneLabel: "Phone number, with country code",
     phonePlaceholder: "+972 50 123 4567",
     sendCode: "Send code",
@@ -120,9 +121,12 @@ const en = {
     verifying: "Checking…",
     telegram: {
       explain:
-        "Telegram shares your number with us, to show that you are a real person. We never store it, and we don't ask for your name. Telegram will know that you signed in here.",
+        "Telegram shares your number with us, to show that you are a real person. We never store it. Telegram may say that we also get your name and photo, but we don't ask for them or keep them.",
+      trace:
+        "After you sign in, Telegram sends you a message that names this website, with the time and your rough location. If someone else might look at your phone, delete that message. Then open Settings → Devices in Telegram and end the session called “Telegram Widgets”.",
       button: "Continue with Telegram",
       or: "or get a code by text message",
+      orDemo: "or try it without Telegram",
     },
     errors: {
       invalid_phone: "Please enter the full number starting with + and the country code.",

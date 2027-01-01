@@ -71,7 +71,7 @@ Two fixes from the first hand-run test (the Hormuz story, kept as a test case in
 
 ## Demo link (no keys needed)
 
-To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. It starts with six made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): one published, one waiting for an editor, one on the *Fake news* page, and three still gathering (two are on the *On review* page; the third has too few people to be listed). If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
+To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode nothing is stored, and a banner on every page says so. No SMS is sent: the sign-in page says to use any number and the code `000000`, next to the Telegram button if Telegram is set up. It starts with six made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): one published, one waiting for an editor, one on the *Fake news* page, and three still gathering (two are on the *On review* page; the third has too few people to be listed). If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
 
 With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the writer waits (1 to 3 minutes) and shows the full claim-by-claim result under the saved account ([app/api/factcheck/preview/route.ts](app/api/factcheck/preview/route.ts)), so the check can be tried out. Everyone signed in on the demo link can open the editor screens. The demo allows 5 checks per person per hour and 30 per server per day, since each one costs money. Accounts are kept in memory only and can disappear at any time.
 
@@ -89,6 +89,8 @@ Both ways produce the same hash, so one number is one contributor however they s
 To add another way in (for people without Telegram), write a module that ends with a confirmed `+`-number, then hash it and create the session as [the Telegram callback](app/api/auth/telegram/callback/route.ts) does, and add its button to [the sign-in page](app/[lang]/login/page.tsx).
 
 Telegram is blocked inside Iran, so writers there need a VPN to sign in. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
+
+**What a sign-in leaves on the writer's phone** (seen on a real sign-in, January 1, 2027): a message in the official Telegram chat naming the site and the bot, with the browser, IP address and city, and a session called *Telegram Widgets* under Settings → Devices, which does not name the site. The sign-in page warns about both and says how to remove them. Telegram's message also says the site received the name, username and photo. We don't request those (`profile` is a separate scope), and the code reads only the number. Telegram Desktop's confirmation screen has [the same sentence built in for every site](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/boxes/url_auth_box_content.cpp), whatever was requested, so the message is probably fixed text too. To check what really arrives, sign in while demo mode is on and look for `telegram: fields received` in the Vercel logs: it lists field names, never values.
 
 ## Configuration
 
