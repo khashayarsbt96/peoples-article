@@ -112,12 +112,14 @@ export default function WriteChat({
       try {
         const p = JSON.parse(saved) as Partial<Pending>;
         setText(p.text ?? "");
-        setCountry(p.country ?? "");
+        setCountry(pilotCountries.find((c) => c === p.country) ?? "");
         setPlace(p.place ?? "");
         setDate(p.date ?? "");
         setPlaceConfirmed(Boolean(p.placeConfirmed));
         setExpanded(true);
-        if (p.draft) {
+        // Work kept from before the form asked about the place goes back to the
+        // form, where the writer can confirm it. Their text is still there.
+        if (p.draft && p.placeConfirmed) {
           setDraft(p.draft);
           setTitle(p.title ?? p.draft.title);
           setBody(p.body ?? p.draft.body);
