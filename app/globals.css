@@ -134,6 +134,18 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   background: var(--warn-bg); padding: 0.15rem 0.5rem;
 }
 
+/* ---------- On review and Fake news ---------- */
+
+.entries { list-style: none; margin: 0; padding: 0; }
+.entries > li + li { margin-block-start: 1rem; }
+.entries h2 { font-size: 1.3rem; line-height: 1.3; margin: 0; }
+.entries p { margin-block: 0.35rem 0; }
+.entries .card .story-badge { margin-block: 0 0.5rem; }
+.entries .entry-label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
+.entries h3.entry-label { margin-block-start: 1rem; }
+.entries .claim-text { font-size: 1.3rem; line-height: 1.35; font-weight: 600; }
+.listing > .card > h2 { font-size: 1.15rem; }
+
 /* ---------- Other pages ---------- */
 
 .page { padding-block: 3rem 4rem; }

@@ -23,6 +23,13 @@ export type StoryPatch = Partial<
   >
 >;
 
+export interface UpdateConditions {
+  /** Do nothing if an editor rejected the story meanwhile. */
+  unlessRejected?: boolean;
+  /** Do nothing if a newer news check replaced the one from this time, so old results never overwrite new ones. */
+  ifCheckedAt?: string;
+}
+
 export interface StoryStore {
   // --- Comparing accounts ---
   /** Take the comparing lock for a while. False if another server holds it. */
@@ -46,13 +53,17 @@ export interface StoryStore {
   startCheck(story: StoryRecord, now: string): Promise<boolean>;
   /** News checks started after this time, retries included. */
   countChecksSince(since: string): Promise<number>;
-  /** With `unlessRejected`, does nothing if an editor rejected the story meanwhile. Returns whether it saved. */
-  updateStory(id: string, patch: StoryPatch, options?: { unlessRejected?: boolean }): Promise<boolean>;
+  /** Saves the patch if the story still meets the conditions. Returns whether it saved. */
+  updateStory(id: string, patch: StoryPatch, conditions?: UpdateConditions): Promise<boolean>;
   /** Recent stories that may need another step, for the scheduled job. */
   listOpen(limit: number): Promise<string[]>;
 
   // --- Reading ---
   listPublished(limit: number): Promise<StoryRecord[]>;
+  /** Stories still gathering accounts, with at least this many people, by day of the event. */
+  listGathering(minPeople: number, limit: number): Promise<StoryRecord[]>;
+  /** Stories an editor listed as false, newest first. */
+  listFalse(limit: number): Promise<StoryRecord[]>;
   listForEditor(limit: number): Promise<StoryRecord[]>;
 }
 
@@ -292,14 +303,15 @@ export class SupabaseStoryStore implements StoryStore {
     return count;
   }
 
-  async updateStory(id: string, patch: StoryPatch, options: { unlessRejected?: boolean } = {}) {
+  async updateStory(id: string, patch: StoryPatch, conditions: UpdateConditions = {}) {
     const row: Row = { updated_at: new Date().toISOString() };
     for (const [key, value] of Object.entries(patch)) row[COLUMN[key as keyof StoryPatch]] = value;
     if (patch.evaluation) row.people = patch.evaluation.people;
     if (patch.editorDecision === null) row.editor_decision = "none";
     if (patch.editorDecision) row.active_at = row.updated_at;
     let query = this.sb.from("stories").update(row).eq("id", id);
-    if (options.unlessRejected) query = query.neq("editor_decision", "reject");
+    if (conditions.unlessRejected) query = query.neq("editor_decision", "reject");
+    if (conditions.ifCheckedAt) query = query.eq("news_check->>checkedAt", conditions.ifCheckedAt);
     const { data, error } = await query.select("id");
     if (error || !data) this.fail("updateStory");
     return data.length === 1;
@@ -326,6 +338,34 @@ export class SupabaseStoryStore implements StoryStore {
       .order("published_at", { ascending: false })
       .limit(limit);
     if (error || !data) this.fail("listPublished");
+    return data.map(toRecord);
+  }
+
+  async listGathering(minPeople: number, limit: number) {
+    const { data, error } = await this.sb
+      .from("stories")
+      .select("*")
+      .eq("status", "gathering")
+      .is("published_at", null)
+      .gte("people", minPeople)
+      // Older ones are no longer being worked on, so they are not "on review".
+      .gte("active_at", new Date(Date.now() - OPEN_DAYS * DAY_MS).toISOString())
+      .order("event_date", { ascending: false })
+      .limit(limit);
+    if (error || !data) this.fail("listGathering");
+    return data.map(toRecord);
+  }
+
+  async listFalse(limit: number) {
+    const listedAt = "news_check->falseReport->>listedAt";
+    const { data, error } = await this.sb
+      .from("stories")
+      .select("*")
+      .is("published_at", null)
+      .not(listedAt, "is", null)
+      .order(listedAt, { ascending: false })
+      .limit(limit);
+    if (error || !data) this.fail("listFalse");
     return data.map(toRecord);
   }
 
@@ -469,9 +509,10 @@ export class MemoryStoryStore implements StoryStore {
     return this.checkStarts.filter((at) => at >= since).length;
   }
 
-  async updateStory(id: string, patch: StoryPatch, options: { unlessRejected?: boolean } = {}) {
+  async updateStory(id: string, patch: StoryPatch, conditions: UpdateConditions = {}) {
     const story = this.stories.get(id);
-    if (!story || (options.unlessRejected && story.editorDecision === "reject")) return false;
+    if (!story || (conditions.unlessRejected && story.editorDecision === "reject")) return false;
+    if (conditions.ifCheckedAt && story.check?.checkedAt !== conditions.ifCheckedAt) return false;
     this.set(id, copy(patch));
     return true;
   }
@@ -487,6 +528,21 @@ export class MemoryStoryStore implements StoryStore {
     return this.all()
       .filter((s) => s.publishedAt !== null)
       .sort((a, b) => b.publishedAt!.localeCompare(a.publishedAt!))
+      .slice(0, limit);
+  }
+
+  async listGathering(minPeople: number, limit: number) {
+    return this.all()
+      .filter((s) => s.status === "gathering" && s.publishedAt === null && (s.evaluation?.people ?? 0) >= minPeople)
+      .sort((a, b) => b.eventDate.localeCompare(a.eventDate))
+      .slice(0, limit);
+  }
+
+  async listFalse(limit: number) {
+    const listedAt = (s: StoryRecord) => s.check?.falseReport?.listedAt ?? "";
+    return this.all()
+      .filter((s) => s.publishedAt === null && listedAt(s) !== "")
+      .sort((a, b) => listedAt(b).localeCompare(listedAt(a)))
       .slice(0, limit);
   }
 

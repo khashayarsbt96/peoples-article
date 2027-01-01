@@ -1,11 +1,12 @@
 import type { MemoryStore } from "../db";
 import type { CheckedSource, Claim, ClaimVerdict, EventType, Extraction, FactCheckReport } from "../factcheck/types";
+import { outsideCheck } from "../factcheck/verdicts";
 import type { Locale } from "../i18n/config";
 import { MAX_POINTS } from "./article";
 import { CHECK_RULES, decide } from "./decide";
 import { toCheckClaims } from "./prompts";
 import { evaluateStory, sharedClaims, trustOf } from "./score";
-import type { Article, Stance, StoryClaim, StoryMember, StoryRecord } from "./types";
+import type { Article, FalseReport, Stance, StoryClaim, StoryMember, StoryRecord } from "./types";
 
 /*
  * Made-up stories for the demo link, so people can see how stories look before
@@ -43,9 +44,12 @@ interface Example {
   checked?: {
     at: string;
     source: { url: string; title: string };
-    /** Claims the made-up outlet confirms. The others it doesn't mention. */
+    /** Claims the made-up outlet confirms, and those it contradicts with what it says instead. The others it doesn't mention. */
     confirms: string[];
-    article: Pick<Article, "headline" | "summary" | "body">;
+    contradicts?: Record<string, string>;
+    article?: Pick<Article, "headline" | "summary" | "body">;
+    /** The text an editor put on the Fake news page. */
+    falseReport?: Pick<FalseReport, "claim" | "fact">;
   };
 }
 
@@ -393,7 +397,139 @@ const POWER_CUT: Example = {
   ],
 };
 
-const EXAMPLES = [BUS_STRIKE, MARKET_FIRE, POWER_CUT];
+/** An honest mistake by many people: on the Fake news page. */
+const LIBRARY_CLOSED: Example = {
+  id: "00000000-0000-4000-8000-0000000000a4",
+  eventType: "other",
+  place: "Sampleton",
+  day: "2026-12-19",
+  summary: "People in Sampleton say that the public library closed for good on 19 December 2026.",
+  claims: [
+    { id: "C1", role: "core", text: "The public library in Sampleton closed for good on 19 December 2026." },
+    { id: "C2", role: "detail", text: "Staff carried boxes of books out of the building." },
+  ],
+  versions: {},
+  safety: NOBODY_HURT,
+  accounts: [
+    {
+      who: 9,
+      lang: "he",
+      at: "09:15",
+      sentences: [
+        ["C1", "supports", "הגעתי לספרייה והיא סגורה, אמרו לי שסוגרים אותה לתמיד."],
+        ["C2", "supports", "העובדים הוציאו ארגזים מלאים בספרים."],
+      ],
+    },
+    {
+      who: 10,
+      lang: "fa",
+      at: "09:40",
+      sentences: [
+        ["C1", "supports", "کتابخانه‌ی شهر را امروز برای همیشه بستند و من پشت در ماندم."],
+        ["C2", "supports", "کارمندها جعبه‌های کتاب را بیرون می‌بردند."],
+      ],
+    },
+    {
+      who: 11,
+      lang: "en",
+      at: "10:05",
+      sentences: [
+        ["C1", "supports", "They have shut our library for good, the doors were locked when I came to study."],
+        ["C2", "supports", "I watched the staff load boxes of books into a van."],
+      ],
+    },
+    { who: 12, lang: "he", at: "10:30", sentences: [["C1", "supports", "אין יותר ספרייה בעיר, הבוקר ראיתי אותה נעולה וחשוכה."]] },
+    { who: 13, lang: "fa", at: "11:10", sentences: [["C1", "supports", "امروز با بچه‌ها رفتیم کتابخانه ولی تعطیل شده و دیگر باز نمی‌شود."]] },
+    {
+      who: 14,
+      lang: "en",
+      at: "11:45",
+      sentences: [
+        ["C2", "supports", "Box after box of books was carried out past me."],
+        ["C1", "supports", "It looks like the end of the Sampleton library."],
+      ],
+    },
+    { who: 15, lang: "he", at: "12:20", sentences: [["C1", "supports", "סגרו את הספרייה הציבורית, עמדתי שם עם עוד קוראים מאוכזבים."]] },
+    { who: 16, lang: "fa", at: "13:00", sentences: [["C1", "supports", "در کتابخانه قفل بود و همسایه‌ها گفتند کارش تمام شده است."]] },
+  ],
+  checked: {
+    at: "18:00",
+    source: { url: "https://example.com/sampleton-library-pipe", title: "Made-up report: burst pipe closes Sampleton library for a day" },
+    confirms: ["C2"],
+    contradicts: { C1: "The library closed for one day because of a burst pipe and opens again on 20 December 2026." },
+    falseReport: {
+      claim: {
+        en: "The public library in Sampleton closed for good on 19 December.",
+        fa: "کتابخانه‌ی عمومی شهر نمونه روز ۱۹ دسامبر برای همیشه بسته شد.",
+        he: "הספרייה הציבורית בעיר לדוגמה נסגרה לתמיד ב-19 בדצמבר.",
+      },
+      fact: {
+        en: "Example News reports that the library closed for one day because of a burst pipe, and that it opens again on 20 December. Staff moved books out to keep them dry.",
+        fa: "«خبر نمونه» گزارش می‌دهد که کتابخانه به خاطر ترکیدن لوله فقط یک روز تعطیل شد و ۲۰ دسامبر دوباره باز می‌شود. کارمندان کتاب‌ها را بیرون بردند تا خیس نشوند.",
+        he: "לפי ״חדשות לדוגמה״, הספרייה נסגרה ליום אחד בגלל צינור שהתפוצץ, והיא נפתחת שוב ב-20 בדצמבר. העובדים הוציאו ספרים כדי שלא יירטבו.",
+      },
+    },
+  },
+};
+
+/** Two topics with enough people to be listed on the On review page, but not enough to publish. */
+const SCHOOL_PROTEST: Example = {
+  id: "00000000-0000-4000-8000-0000000000a5",
+  eventType: "protest",
+  place: "Sampleton",
+  day: "2026-12-22",
+  summary: "Parents in Sampleton protested outside the town hall on 22 December 2026 against the closing of a school.",
+  claims: [
+    { id: "C1", role: "core", text: "Parents protested outside the town hall in Sampleton on 22 December 2026." },
+    { id: "C2", role: "detail", text: "They protested against the closing of a school." },
+  ],
+  versions: {},
+  safety: NOBODY_HURT,
+  accounts: [
+    {
+      who: 21,
+      lang: "en",
+      at: "16:10",
+      sentences: [
+        ["C1", "supports", "We stood outside the town hall with our children for two hours."],
+        ["C2", "supports", "They want to close the only school on our side of town."],
+      ],
+    },
+    { who: 22, lang: "fa", at: "16:30", sentences: [["C1", "supports", "پدر و مادرها امروز جلوی شهرداری جمع شده بودند و شعار می‌دادند."]] },
+    {
+      who: 23,
+      lang: "he",
+      at: "16:55",
+      sentences: [
+        ["C1", "supports", "הורים רבים הפגינו היום מול בניין העירייה."],
+        ["C2", "supports", "הם לא מוכנים שיסגרו את בית הספר."],
+      ],
+    },
+    { who: 24, lang: "fa", at: "17:20", sentences: [["C1", "supports", "از پنجره‌ی اداره تجمع خانواده‌ها را روبه‌روی شهرداری دیدم."]] },
+    { who: 25, lang: "en", at: "17:40", sentences: [["C1", "supports", "A crowd of parents with banners blocked the steps of the town hall this afternoon."]] },
+    { who: 26, lang: "he", at: "18:15", sentences: [["C2", "supports", "הבן שלי לומד בבית הספר שרוצים לסגור."], ["C1", "supports", "לכן באתי להפגנה ליד העירייה."]] },
+  ],
+};
+
+const BREAD_PRICES: Example = {
+  id: "00000000-0000-4000-8000-0000000000a6",
+  eventType: "economy",
+  place: "Sampleton",
+  day: "2026-12-17",
+  summary: "The price of bread in Sampleton doubled on 17 December 2026.",
+  claims: [{ id: "C1", role: "core", text: "The price of bread in Sampleton doubled on 17 December 2026." }],
+  versions: {},
+  safety: NOBODY_HURT,
+  accounts: [
+    { who: 27, lang: "fa", at: "08:20", sentences: [["C1", "supports", "نان از دیروز تا امروز دو برابر گران شده است."]] },
+    { who: 28, lang: "en", at: "09:05", sentences: [["C1", "supports", "I paid twice as much for the same loaf this morning."]] },
+    { who: 29, lang: "he", at: "09:50", sentences: [["C1", "supports", "מחיר הלחם במכולת שלנו הוכפל הבוקר."]] },
+    { who: 30, lang: "fa", at: "10:35", sentences: [["C1", "supports", "نانوایی محله قیمت تازه زده، درست دو برابر هفته‌ی پیش."]] },
+    { who: 31, lang: "en", at: "11:15", sentences: [["C1", "supports", "Every bakery on my street has doubled its bread prices."]] },
+  ],
+};
+
+const EXAMPLES = [BUS_STRIKE, MARKET_FIRE, POWER_CUT, LIBRARY_CLOSED, SCHOOL_PROTEST, BREAD_PRICES];
 const IDS = new Set(EXAMPLES.map((e) => e.id));
 
 export const isExample = (storyId: string) => IDS.has(storyId);
@@ -509,37 +645,40 @@ export function addExamples(memory: MemoryStore): void {
     };
 
     if (example.checked) {
-      const { at, source, confirms, article } = example.checked;
+      const { at, source, confirms, contradicts = {}, article, falseReport } = example.checked;
       const checkedAt = moment(example.day, at);
       const found: CheckedSource = { ...source, id: "S1", publishedAt: example.day, quotes: [], outlet: "Example News", tier: "regional", origin: "Example News" };
       const checkClaims = toCheckClaims(sharedClaims(claims, evaluation, MAX_POINTS));
-      story.check = {
-        checkedAt,
-        provider: PROVIDER,
-        claims: checkClaims,
-        sources: [found],
-        verdicts: checkClaims.map((c): ClaimVerdict => {
-          const yes = confirms.includes(c.id);
-          const result = yes ? "confirmed" : "no_coverage";
-          return {
-            claimId: c.id,
-            result,
-            proposed: result,
-            adjustedBecause: null,
-            supportingSourceIds: yes ? [found.id] : [],
-            contradictingSourceIds: [],
-            supportingOrigins: yes ? [found.origin] : [],
-            contradictingOrigins: [],
-            explanation: yes ? "The made-up example outlet reports the same." : "The made-up example outlet does not mention this.",
-            correction: null,
-          };
-        }),
-        outside: { result: "confirmed", coreOrigins: [found.origin], needsCorrection: [] },
-        searches: 0,
-      };
+      const verdicts = checkClaims.map((c): ClaimVerdict => {
+        const yes = confirms.includes(c.id);
+        const correction = contradicts[c.id] ?? null;
+        const result = yes ? "confirmed" : correction ? "contradicted" : "no_coverage";
+        return {
+          claimId: c.id,
+          result,
+          proposed: result,
+          adjustedBecause: null,
+          supportingSourceIds: yes ? [found.id] : [],
+          contradictingSourceIds: correction ? [found.id] : [],
+          supportingOrigins: yes ? [found.origin] : [],
+          contradictingOrigins: correction ? [found.origin] : [],
+          explanation: yes
+            ? "The made-up example outlet reports the same."
+            : correction
+              ? "The made-up example outlet reports something else."
+              : "The made-up example outlet does not mention this.",
+          correction,
+        };
+      });
+      const outside = outsideCheck(checkClaims, verdicts);
+      story.check = { checkedAt, provider: PROVIDER, claims: checkClaims, sources: [found], verdicts, outside, searches: 0 };
       story.checkState = "done";
       story.checkStartedAt = checkedAt;
-      story.article = { ...article, writtenAt: checkedAt, outside: "confirmed", problems: [] };
+      if (article) story.article = { ...article, writtenAt: checkedAt, outside: outside.result, problems: [] };
+      if (falseReport) {
+        story.check.falseReport = { ...falseReport, writtenAt: checkedAt, problems: [], listedAt: checkedAt };
+        story.editorDecision = "reject"; // listing a claim as false keeps its story off the site
+      }
       story.updatedAt = checkedAt;
     }
 

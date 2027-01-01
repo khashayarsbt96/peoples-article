@@ -4,7 +4,9 @@ import { MemoryStore } from "@/lib/db";
 import type { AiResult, EvidenceSearch, FactCheckAI, ResearchRequest, StructuredModel } from "@/lib/factcheck/ai";
 import type { Claim, FactCheckReport, Research } from "@/lib/factcheck/types";
 import { advanceStory, placeWaiting } from "@/lib/stories/run";
-import { ArticleSchema, MatchSchema } from "@/lib/stories/types";
+import { canListFalse } from "@/lib/stories/falseReport";
+import { publicFalseReport, publicTopics } from "@/lib/stories/public";
+import { ArticleSchema, FalseReportSchema, MatchSchema, type StoryRecord } from "@/lib/stories/types";
 
 /*
  * Accounts from many people going all the way to a published story, on the
@@ -50,10 +52,13 @@ class PretendAI implements StructuredModel, EvidenceSearch {
   written = 0;
   searches: ResearchRequest[] = [];
   /** What the news says. */
-  news: "confirmed" | "no_coverage" = "confirmed";
+  news: "confirmed" | "no_coverage" | "contradicted" = "confirmed";
   failNews = false;
   /** Something that happens while the news check is running. */
   duringNews: (() => Promise<void>) | null = null;
+  falseFact = "Reuters reports that the drivers worked as usual.";
+  falseWritten = 0;
+  namesPrivatePerson = false;
   body = "People there said drivers stopped work. About 200 took part.";
 
   async generate<S extends z.ZodType>({ schema }: { schema: S }): Promise<AiResult<z.infer<S>>> {
@@ -79,16 +84,22 @@ class PretendAI implements StructuredModel, EvidenceSearch {
           names_private_individual: false,
         };
       }
+      if ((schema as unknown) === FalseReportSchema) {
+        this.falseWritten += 1;
+        const all = (text: string) => ({ en: text, fa: text, he: text });
+        return { claim: all("Bus drivers in Haifa stopped work."), fact: all(this.falseFact), names_private_individual: this.namesPrivatePerson };
+      }
       const yes = this.news === "confirmed";
+      const no = this.news === "contradicted";
       return {
-        sources: yes ? [{ id: "S1", origin: "Reuters" }] : [],
+        sources: yes || no ? [{ id: "S1", origin: "Reuters" }] : [],
         verdicts: ["C1", "C2"].map((claim_id) => ({
           claim_id,
           result: this.news,
           supporting_source_ids: yes ? ["S1"] : [],
-          contradicting_source_ids: [],
+          contradicting_source_ids: no ? ["S1"] : [],
           explanation: "",
-          correction: null,
+          correction: no ? "The drivers worked as usual." : null,
         })),
       };
     };
@@ -100,7 +111,7 @@ class PretendAI implements StructuredModel, EvidenceSearch {
     await this.duringNews?.();
     if (this.failNews) return { ok: false, reason: "error" };
     const sources =
-      this.news === "confirmed"
+      this.news !== "no_coverage"
         ? [{ url: "https://www.reuters.com/x", title: "x", publishedAt: null, quotes: ["x"] }]
         : [];
     return { ok: true, value: { notes: "", sources, searches: 2 } };
@@ -309,5 +320,114 @@ describe("from accounts to a published story", () => {
     expect(counts.get(first.contributorId)).toBe(1);
     // The story does not vouch for its own witnesses.
     expect((await memory.stories.verifiedStories([first.contributorId], (await onlyStory()).id)).size).toBe(0);
+  });
+});
+
+/** What the editor's "Put it on the Fake news page" button saves. */
+const confirmFalse = (s: StoryRecord) =>
+  memory.stories.updateStory(s.id, {
+    editorDecision: "reject",
+    status: "not_published",
+    publishedAt: null,
+    check: { ...s.check!, falseReport: { ...s.check!.falseReport!, listedAt: new Date().toISOString() } },
+  });
+const falsePage = async () => (await memory.stories.listFalse(10)).flatMap((s) => publicFalseReport(s, "en") ?? []);
+
+describe("the Fake news page", () => {
+  it("lists a claim only after the news contradicts it and an editor confirms it", async () => {
+    pretend.news = "contradicted";
+    await people(15);
+    const held = await onlyStory();
+    expect(held).toMatchObject({ status: "held_for_review", reasons: ["outside_contradicted"], article: null });
+    expect(held.check?.falseReport).toMatchObject({ listedAt: null, problems: [] }); // ready for the editor to read
+    expect(await falsePage()).toEqual([]);
+
+    await confirmFalse(held);
+    expect(await falsePage()).toMatchObject([
+      { claim: "Bus drivers in Haifa stopped work.", fact: pretend.falseFact, sources: [{ outlet: "Reuters" }] },
+    ]);
+    // More people saying the same neither removes it nor costs anything.
+    await people(2);
+    expect(await falsePage()).toHaveLength(1);
+    expect(pretend.falseWritten).toBe(1);
+  });
+
+  it("never treats missing news coverage as false", async () => {
+    pretend.news = "no_coverage";
+    await people(16);
+    const story = await onlyStory();
+    expect(pretend.falseWritten).toBe(0);
+    expect(canListFalse(story)).toBe(false);
+  });
+
+  it("drops the text when a newer news check no longer contradicts the story", async () => {
+    pretend.news = "contradicted";
+    await people(15);
+    pretend.news = "confirmed";
+    vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+    await advanceStory((await onlyStory()).id, memory.stories, ai, { maxChecksPerDay: 10 });
+    const story = await onlyStory();
+    expect(story.status).toBe("verified");
+    expect(story.check?.falseReport).toBeUndefined();
+  });
+
+  it("never lets an old news check overwrite a newer one when a claim is listed", async () => {
+    pretend.news = "contradicted";
+    await people(15);
+    const seen = await onlyStory(); // what the editor's page loaded
+    pretend.news = "confirmed";
+    vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+    await advanceStory(seen.id, memory.stories, ai, { maxChecksPerDay: 10 });
+
+    const listed = { ...seen.check!, falseReport: { ...seen.check!.falseReport!, listedAt: new Date().toISOString() } };
+    const patch = { editorDecision: "reject", publishedAt: null, check: listed } as const;
+    expect(await memory.stories.updateStory(seen.id, patch, { ifCheckedAt: seen.check!.checkedAt })).toBe(false);
+    expect(await onlyStory()).toMatchObject({ status: "verified", editorDecision: null, check: { outside: { result: "confirmed" } } });
+    expect(await falsePage()).toEqual([]);
+  });
+
+  it("refuses a text that names a private person, and flags numbers nobody gave", async () => {
+    pretend.news = "contradicted";
+    pretend.namesPrivatePerson = true;
+    pretend.falseFact = "Reuters reports that 47 drivers worked as usual.";
+    await people(15);
+    const story = await onlyStory();
+    expect(pretend.falseWritten).toBe(2); // one more try
+    expect(story.check?.falseReport?.problems).toEqual(["numbers_unsupported", "names_private_person"]);
+    expect(canListFalse(story)).toBe(false);
+    await confirmFalse(story); // even if it were saved as listed
+    expect(await falsePage()).toEqual([]);
+  });
+});
+
+describe("the On review page", () => {
+  const topics = async () => publicTopics(await memory.stories.listGathering(5, 100));
+
+  it("lists a topic from the fifth person on, without town, day, number or text, until it is published", async () => {
+    await people(4);
+    expect(await topics()).toEqual([]);
+    await people(1);
+    // The whole public record: nothing else about the story may be added here by accident.
+    const line = { eventType: "strike", country: "IL", weekStart: "2026-12-07", weekEnd: "2026-12-13", example: false };
+    expect(await topics()).toEqual([line]);
+    await people(9);
+    expect(await topics()).toEqual([line]);
+    await people(1);
+    expect((await onlyStory()).status).toBe("verified");
+    expect(await topics()).toEqual([]);
+  });
+
+  it("never lists a topic where someone was hurt or a private person is named, even while gathering", async () => {
+    await people(5);
+    await people(1, { safety: { deaths_or_injuries: true, names_private_individual: false } });
+    expect(await onlyStory()).toMatchObject({ status: "gathering" });
+    expect(await topics()).toEqual([]);
+  });
+
+  it("gives two stories alike in kind, country and week one line", async () => {
+    await people(5);
+    const story = await onlyStory();
+    expect(publicTopics([story, { ...story, id: "another", place: "Eilat", eventDate: "2026-12-12" }])).toHaveLength(1);
+    expect(publicTopics([{ ...story, editorDecision: "publish" }])).toEqual([]);
   });
 });

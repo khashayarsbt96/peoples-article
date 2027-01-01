@@ -13,10 +13,12 @@ A browser app where ordinary people write first-hand accounts of what is happeni
 
 - **Comparing accounts and publishing** (see below): accounts of the same event become one story. When enough people agree and the news has been checked, the AI writes the article and it goes on the site by itself.
 - **Published stories** (home page, `/[lang]/latest`, `/[lang]/stories/[id]`): the article in all three languages, how many people reported it, what news sources say, and a log of changes. Never anything about the writers.
+- **On review** (`/[lang]/on-review`): topics still waiting for enough accounts. Shows only the kind of event, the country and the week (see [Privacy design](#privacy-design)).
+- **Fake news** (`/[lang]/fake-news`): claims that credible news outlets contradict, each confirmed by an editor, with what the outlets report instead.
 - **Your accounts** (`/[lang]/accounts`): each writer sees their own accounts with a plain status only (received, being compared, waiting for an editor, published). No scores, verdicts or sources, so the check can't be used to tune a story until it passes.
 - **Editor screens** (`/[lang]/editor`): every story with its score, points, news check and article, buttons to publish it or take it down, and every account. Only the people listed in `EDITOR_IDS` can open them.
 
-Not yet built: the *On review* and *Fake news* pages (they are empty), merging or splitting stories by hand, and pictures.
+Not yet built: merging or splitting stories by hand, and pictures.
 
 ## Running locally
 
@@ -50,6 +52,8 @@ Runs by itself in the background after each account is saved ([app/api/accounts/
 | Witness-corroborated (published, labelled "Not yet confirmed by any outside source") | 30 new people (weight 6), at least 70% agreement, and the news has nothing or only part of it |
 | Held for review | Someone was hurt or killed, a private person is named, agreement is under 50%, the news says otherwise, or a spike |
 
+**When the news says otherwise** ([falseReport.ts](lib/stories/falseReport.ts)). If approved outlets contradict a main claim, the story is held and the AI writes a short text for the *Fake news* page: the claim, and what the outlets report. It goes on the page only when an editor confirms it, and the editor can take it off again. "No coverage" is never treated as false, and neither is a wrong detail in a story that is otherwise right. The text is stored with the news check it rests on, so a newer check always drops it. A text that names a private person can't be listed.
+
 The thresholds are in `STATUS_RULES` ([status.ts](lib/factcheck/status.ts)) and `STORY_RULES` ([score.ts](lib/stories/score.ts)). An editor can publish by hand from 3 people who agree on a main claim; the news check still runs first. A published story stays up when trouble appears later, so that a flood of false accounts can't remove a true story; it is flagged for an editor, who can take it down.
 
 Two fixes from the first hand-run test (the Hormuz story, kept as a test case in [tests/factcheck/hormuz.test.ts](tests/factcheck/hormuz.test.ts)):
@@ -67,7 +71,7 @@ Two fixes from the first hand-run test (the Hormuz story, kept as a test case in
 
 ## Demo link (no keys needed)
 
-To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. It starts with three made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): one published, one waiting for an editor, one still gathering. If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
+To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. It starts with six made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): one published, one waiting for an editor, one on the *Fake news* page, and three still gathering (two are on the *On review* page; the third has too few people to be listed). If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
 
 With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the writer waits (1 to 3 minutes) and shows the full claim-by-claim result under the saved account ([app/api/factcheck/preview/route.ts](app/api/factcheck/preview/route.ts)), so the check can be tried out. Everyone signed in on the demo link can open the editor screens. The demo allows 5 checks per person per hour and 30 per server per day, since each one costs money. Accounts are kept in memory only and can disappear at any time.
 
@@ -106,7 +110,8 @@ Contributor safety is the top risk, so:
 - Account text is never written to server logs, and errors from Twilio are not logged because they contain the number.
 - Only the account text, rough place and date are sent to the AI; never the phone number or contributor id.
 - Fact-check web searches are about the public event only; the instructions forbid putting the writer's personal details or a private person's name in a query.
-- Published pages are built from a fixed list of fields, with no link to the accounts or who wrote them.
+- Published pages are built from a fixed list of fields, with no link to the accounts or who wrote them ([lib/stories/public.ts](lib/stories/public.ts)).
+- The *On review* page is vague on purpose, because those people took a risk and nothing is published yet. It never shows the town, the exact day, the number of people or any text. A topic is listed only from 5 people on (`TOPIC_MIN_PEOPLE`), similar topics share one line, and topics where someone was hurt or a private person is named are never listed.
 - Fact-check reports contain claims and short quotes from the account, so they get the same protection as accounts (no public access, deleted with the account).
 - Strict headers: no referrer, no framing, no geolocation/camera/microphone, and pages are marked `noindex` during the pilot.
 
