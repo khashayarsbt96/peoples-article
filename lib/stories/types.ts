@@ -58,6 +58,12 @@ export interface StoryClaim {
   text: string;
   /** How other accounts put the same point, so the article can give a range. */
   versions: string[];
+  /** It says that someone was killed or hurt. */
+  harm?: boolean;
+  /** The text is still a passkey writer's: nobody with a confirmed number has backed it yet. */
+  fromPasskey?: boolean;
+  /** How passkey writers put it. Kept apart, so it stays out of a story that confirmed writers carry. */
+  passkeyVersions?: string[];
 }
 
 export type Stances = Record<string, Stance>;
@@ -66,6 +72,8 @@ export type Stances = Record<string, Stance>;
 export interface StoryMember {
   accountId: string;
   contributorId: string;
+  /** False for passkey writers, who have shown us no phone number. */
+  phoneConfirmed: boolean;
   /** When the writer signed up, and when they saved this account (ISO). */
   contributorSince: string;
   savedAt: string;
@@ -89,9 +97,18 @@ export interface ClaimTally {
   disputed: boolean;
 }
 
+/**
+ * A story is scored on its writers with a confirmed phone number alone, as long
+ * as enough of them agree. Otherwise it is scored on everyone, and stricter
+ * rules apply (see withPasskeys).
+ */
 export interface Evaluation {
-  /** Different people with a first-hand account, after merging copied texts. */
+  /** Different people with a first-hand account who were counted, after merging copied texts. */
   people: number;
+  /** Of all the story's people, how many have a confirmed phone number. */
+  confirmedPeople: number;
+  /** Passkey writers were counted, so the story needs more people and the news. */
+  withPasskeys: boolean;
   /** Accounts whose text was copied from another person's account. */
   copies: number;
   /** People weighted by trust (validation design, step 3). */
@@ -101,7 +118,10 @@ export interface Evaluation {
   /** More than half of the people back one and the same main claim. */
   anchored: boolean;
   spike: boolean;
-  needsEditor: boolean;
+  /** Someone says that a person was killed or hurt. */
+  harm: boolean;
+  /** An account names a private person, or accuses one. */
+  namesPrivatePerson: boolean;
   tallies: ClaimTally[];
 }
 
@@ -143,26 +163,37 @@ export interface FalseReport {
   claim: Record<Locale, string>;
   fact: Record<Locale, string>;
   writtenAt: string;
-  /** What an editor should know first, found by checks on the text. */
+  /** Why it can't be listed, found by checks on the text. */
   problems: ("numbers_unsupported" | "names_private_person")[];
-  /** When an editor confirmed it. Null while it is only a suggestion: readers never see those. */
+  /** When it went on the page. Null if a check on the text failed: readers never see those. */
   listedAt: string | null;
 }
+
+/** Anyone but a public figure, whom a published text must not name. */
+export const PrivatePeopleSchema = z.object({
+  private_people: z
+    .array(z.string())
+    .describe("Each private person the text names or makes recognisable, as the text puts it. Empty if there are none."),
+});
+
+export type ArticleProblem = "article_numbers_unsupported" | "article_names_private_person" | "article_harm_unconfirmed";
 
 export interface Article {
   headline: Record<Locale, string>;
   summary: Record<Locale, string>;
   body: Record<Locale, string>;
+  /** When it was written, or last tried again. */
   writtenAt: string;
   /** The outside result it was written for. A new result means a new article. */
   outside: VerdictResult;
-  /** Reasons an editor must read it first, found by checks on the text. */
-  problems: string[];
+  /** Why it can't be published, found by checks on the text. Tried again a few times. */
+  problems: ArticleProblem[];
+  /** How often it was written for this outside result. */
+  tries: number;
 }
 
 export type StoryState = StoryStatus | "not_published";
 export type CheckProgress = "none" | "running" | "done" | "failed";
-export type EditorDecision = "publish" | "reject";
 
 export interface StoryLogEntry {
   at: string;
@@ -180,7 +211,7 @@ export interface StoryRecord {
   summary: string;
   claims: StoryClaim[];
   status: StoryState;
-  /** Why it has this status; for a live story, what an editor should look at. */
+  /** Why it has this status; for a live story, what changed since it was published. */
   reasons: string[];
   evaluation: Evaluation | null;
   check: StoryCheck | null;
@@ -188,7 +219,8 @@ export interface StoryRecord {
   checksRun: number;
   checkStartedAt: string | null;
   article: Article | null;
-  editorDecision: EditorDecision | null;
+  /** The owner took it down. It stays off the site, whatever the rules say, until they put it back. */
+  takenDown: boolean;
   /** Set while the story is public. */
   publishedAt: string | null;
   log: StoryLogEntry[];
@@ -200,6 +232,8 @@ export type NewStory = Pick<StoryRecord, "country" | "eventType" | "place" | "ev
 /** An account that has been read and is waiting to join a story. */
 export interface AccountToPlace {
   accountId: string;
+  /** False for passkey writers. */
+  phoneConfirmed: boolean;
   event: EventFingerprint;
   /** The day to match on: the writer's own date, else the AI's, else the day it was saved. */
   eventDate: string;

@@ -80,6 +80,17 @@ export function decideVerdicts(
   });
 }
 
+/**
+ * Whether the news backs what people say about someone being killed or hurt:
+ * all main claims are confirmed, and so is every claim about the harm itself.
+ * News that confirms a protest does not confirm that someone died there.
+ */
+export function harmConfirmed(claims: Pick<Claim, "id" | "harm">[], check: { outside: OutsideCheck; verdicts: ClaimVerdict[] }): boolean {
+  if (check.outside.result !== "confirmed") return false;
+  const results = new Map(check.verdicts.map((v) => [v.claimId, v.result]));
+  return claims.every((c) => !c.harm || results.get(c.id) === "confirmed");
+}
+
 function applyRules(
   proposed: VerdictResult,
   supportCount: number,

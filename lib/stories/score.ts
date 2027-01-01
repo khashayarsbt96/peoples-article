@@ -113,13 +113,12 @@ function isSpike(people: Person[]): boolean {
 }
 
 /**
- * Score a story. `trust` maps contributor ids to 0.2–1.0; anyone missing
- * counts as new.
+ * Score a story on the writers that count. Passkeys are free to make, so one
+ * person can have many: they never add to, or hold back, a story that enough
+ * people with a confirmed phone number carry by themselves. Only when there
+ * are too few of those is everyone counted, under stricter rules (status.ts).
  *
- * Consistency looks at the main claims that at least two people speak to:
- * 1.0 when nobody contradicts anybody, 0 when they split down the middle.
- * It compares the larger side with the smaller one, so a single false account
- * that everyone else contradicts cannot sink a true story.
+ * `trust` maps contributor ids to 0.2–1.0; anyone missing counts as new.
  */
 export function evaluateStory(
   claims: StoryClaim[],
@@ -127,6 +126,24 @@ export function evaluateStory(
   trust: Map<string, number> = new Map(),
 ): Evaluation {
   const members = allMembers.filter((m) => m.kind === "first_hand");
+  const confirmed = members.filter((m) => m.phoneConfirmed);
+  const alone = score(claims, confirmed, trust);
+  const withPasskeys =
+    confirmed.length < members.length && alone.effectiveWitnesses < STATUS_RULES.minWitnessThreshold;
+  return { ...(withPasskeys ? score(claims, members, trust) : alone), withPasskeys, confirmedPeople: alone.people };
+}
+
+/**
+ * Consistency looks at the main claims that at least two people speak to:
+ * 1.0 when nobody contradicts anybody, 0 when they split down the middle.
+ * It compares the larger side with the smaller one, so a single false account
+ * that everyone else contradicts cannot sink a true story.
+ */
+function score(
+  claims: StoryClaim[],
+  members: StoryMember[],
+  trust: Map<string, number>,
+): Omit<Evaluation, "withPasskeys" | "confirmedPeople"> {
   const { people, copies } = peopleIn(members, trust);
   const totalWeight = people.reduce((sum, p) => sum + p.trust, 0);
 
@@ -176,19 +193,22 @@ export function evaluateStory(
     consistency: spoken > 0 ? Math.round((agreement / spoken) * 100) / 100 : null,
     anchored,
     spike: isSpike(people),
-    needsEditor: members.some((m) => m.safety.deaths_or_injuries || m.safety.names_private_individual),
+    harm: members.some((m) => m.safety.deaths_or_injuries) || claims.some((c, i) => c.harm && tallies[i].shared),
+    namesPrivatePerson: members.some((m) => m.safety.names_private_individual),
     tallies,
   };
 }
 
-/** The claims to check and to write about: shared ones, main claims first, best supported first. */
+/** The claims to check and to write about: shared ones, main claims first, then deaths and injuries, best supported first. */
 export function sharedClaims(claims: StoryClaim[], evaluation: Evaluation, limit: number): StoryClaim[] {
   const tally = new Map(evaluation.tallies.map((t) => [t.claimId, t]));
   return claims
     .filter((c) => tally.get(c.id)?.shared)
     .sort(
       (a, b) =>
-        Number(b.role === "core") - Number(a.role === "core") || tally.get(b.id)!.people - tally.get(a.id)!.people,
+        Number(b.role === "core") - Number(a.role === "core") ||
+        Number(b.harm ?? false) - Number(a.harm ?? false) ||
+        tally.get(b.id)!.people - tally.get(a.id)!.people,
     )
     .slice(0, limit);
 }

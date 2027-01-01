@@ -12,6 +12,11 @@ export const STATUS_RULES = {
   corroboratedMultiplier: 2,
   minConsistency: 0.7,
   holdBelowConsistency: 0.5,
+  /**
+   * People needed when a story leans on writers without a confirmed phone
+   * number. Anyone can make many passkeys, so here the news must confirm it too.
+   */
+  minPeopleWithPasskeys: 30,
   /** Trust of a brand-new contributor, and of an established one. */
   newContributorTrust: 0.2,
   maxTrust: 1,
@@ -29,8 +34,10 @@ export interface StoryInput {
   /** Share of core claims that most witnesses support, 0 to 1. Null until at least two first-hand accounts are compared. */
   consistency: number | null;
   outside: VerdictResult;
-  /** Deaths or injuries, a named private person, or anything that could reveal a contributor. */
-  needsEditor: boolean;
+  /** Someone says a person was killed or hurt, and the news has not confirmed it. */
+  harmUnconfirmed: boolean;
+  /** Set when the story needs its passkey writers: how many people there are in all. */
+  peopleWithPasskeys?: number;
   /** A sudden spike of new accounts. */
   spike?: boolean;
   /** How many witnesses this kind of event should draw; raised for large events. */
@@ -61,36 +68,42 @@ export function storyStatus(input: StoryInput): StatusDecision {
 export function statusFor(witnesses: number, input: Omit<StoryInput, "accounts">): StatusDecision {
   const threshold = Math.max(STATUS_RULES.minWitnessThreshold, input.witnessThreshold ?? 0);
   const consistent = input.consistency !== null && input.consistency >= STATUS_RULES.minConsistency;
+  const withPasskeys = input.peopleWithPasskeys !== undefined;
+  const enough = withPasskeys ? input.peopleWithPasskeys! >= STATUS_RULES.minPeopleWithPasskeys : witnesses >= threshold;
   const decide = (status: StatusDecision["status"], reasons: string[]): StatusDecision => ({
     status,
     effectiveWitnesses: witnesses,
     reasons,
   });
 
-  // Held for review: anything that needs a human before it can go further.
+  // Held back: nobody approves stories, so anything doubtful stays off the site
+  // until more accounts or a newer news check clear it up.
   const holds: string[] = [];
   if (input.outside === "contradicted") holds.push("outside_contradicted");
   if (input.consistency !== null && input.consistency < STATUS_RULES.holdBelowConsistency) holds.push("low_consistency");
   if (input.spike) holds.push("spike_of_new_accounts");
   if (holds.length) return decide("held_for_review", holds);
 
-  const verified = witnesses >= threshold && consistent && input.outside === "confirmed";
+  const verified = enough && consistent && input.outside === "confirmed";
   const corroborated =
+    !withPasskeys &&
     witnesses >= threshold * STATUS_RULES.corroboratedMultiplier &&
     consistent &&
     (input.outside === "partial" || input.outside === "no_coverage");
 
   if (verified || corroborated) {
-    // Some stories always need an editor before going public, whatever the scores.
-    if (input.needsEditor) return decide("held_for_review", ["needs_editor_before_publishing"]);
+    // Whatever the scores, deaths and injuries are published only when the news confirms them.
+    if (input.harmUnconfirmed) return decide("held_for_review", ["harm_needs_news"]);
     return decide(verified ? "verified" : "witness_corroborated", []);
   }
 
   const reasons: string[] = [];
   if (witnesses === 0) reasons.push("no_first_hand_witnesses");
-  else if (witnesses < threshold) reasons.push("not_enough_witnesses");
+  else if (!enough) reasons.push("not_enough_witnesses");
   if (input.consistency === null) reasons.push("consistency_not_measured");
   else if (!consistent) reasons.push("low_consistency");
-  if (input.outside !== "confirmed" && witnesses >= threshold) reasons.push("needs_outside_confirmation_or_more_witnesses");
+  if (input.outside !== "confirmed" && enough) {
+    reasons.push(withPasskeys ? "passkeys_need_news" : "needs_outside_confirmation_or_more_witnesses");
+  }
   return decide("gathering", reasons);
 }

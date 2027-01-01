@@ -17,15 +17,15 @@ export type StoryPatch = Partial<
     | "checkState"
     | "checksRun"
     | "article"
-    | "editorDecision"
+    | "takenDown"
     | "publishedAt"
     | "log"
   >
 >;
 
 export interface UpdateConditions {
-  /** Do nothing if an editor rejected the story meanwhile. */
-  unlessRejected?: boolean;
+  /** Do nothing if the owner took the story down meanwhile. */
+  unlessTakenDown?: boolean;
   /** Do nothing if a newer news check replaced the one from this time, so old results never overwrite new ones. */
   ifCheckedAt?: string;
 }
@@ -37,11 +37,11 @@ export interface StoryStore {
   unlock(holder: string): Promise<void>;
   /** The oldest first-hand account that has been read but is in no story yet. */
   nextToPlace(skip: Set<string>): Promise<AccountToPlace | null>;
-  /** Stories about events up to `days` before or after a day, rejected ones included. */
+  /** Stories about events up to `days` before or after a day, taken-down ones included. */
   storiesAround(day: string, days: number): Promise<StoryRecord[]>;
   createStory(story: NewStory): Promise<string>;
-  /** Attach an account and save the story's updated claims. */
-  attach(storyId: string, accountId: string, claims: StoryClaim[], stances: Stances): Promise<void>;
+  /** Attach an account and save the story's updated claims, and its event if that changes too. */
+  attach(storyId: string, accountId: string, claims: StoryClaim[], stances: Stances, event?: NewStory): Promise<void>;
   noteCompareFailure(accountId: string, attempts: number): Promise<void>;
 
   // --- Moving a story forward ---
@@ -62,12 +62,12 @@ export interface StoryStore {
   listPublished(limit: number): Promise<StoryRecord[]>;
   /** Stories still gathering accounts, with at least this many people, by day of the event. */
   listGathering(minPeople: number, limit: number): Promise<StoryRecord[]>;
-  /** Stories an editor listed as false, newest first. */
+  /** Stories with an entry on the Fake news page, newest first. */
   listFalse(limit: number): Promise<StoryRecord[]>;
   listForEditor(limit: number): Promise<StoryRecord[]>;
 }
 
-/** The scheduled job stops looking at a story this long after its last account or editor decision. */
+/** The scheduled job stops looking at a story this long after its last account, or after the owner put it back. */
 const OPEN_DAYS = 14;
 const DAY_MS = 24 * 60 * 60_000;
 const shiftDay = (day: string, days: number) => new Date(Date.parse(day) + days * DAY_MS).toISOString().slice(0, 10);
@@ -96,13 +96,13 @@ function toRecord(row: Row): StoryRecord {
     checksRun: row.checks_run as number,
     checkStartedAt: (row.check_started_at as string | null) ?? null,
     article: (row.article as StoryRecord["article"]) ?? null,
-    editorDecision: row.editor_decision === "none" ? null : (row.editor_decision as StoryRecord["editorDecision"]),
+    takenDown: row.editor_decision === "reject",
     publishedAt: (row.published_at as string | null) ?? null,
     log: row.log as StoryRecord["log"],
   };
 }
 
-const COLUMN: Record<keyof StoryPatch, string> = {
+const COLUMN: Record<Exclude<keyof StoryPatch, "takenDown">, string> = {
   status: "status",
   reasons: "reasons",
   evaluation: "evaluation",
@@ -110,10 +110,22 @@ const COLUMN: Record<keyof StoryPatch, string> = {
   checkState: "check_state",
   checksRun: "checks_run",
   article: "article",
-  editorDecision: "editor_decision",
   publishedAt: "published_at",
   log: "log",
 };
+
+function eventRow(s: NewStory): Row {
+  return {
+    country: s.country,
+    event_type: s.eventType,
+    place: s.place?.slice(0, 200) ?? null,
+    event_date: s.eventDate,
+    summary: s.summary.slice(0, 2000),
+  };
+}
+
+/** Passkey writers have no phone hash in the database. */
+const phoneConfirmed = (contributor: unknown) => one(contributor).phone_hash !== null;
 
 /** A joined row comes back as an object or a one-item list, depending on the relation. */
 function one(value: unknown): Row {
@@ -153,7 +165,7 @@ export class SupabaseStoryStore implements StoryStore {
   async nextToPlace(skip: Set<string>) {
     const { data, error } = await this.sb
       .from("fact_checks")
-      .select("account_id, compare_attempts, report, accounts!inner(event_date, created_at, status)")
+      .select("account_id, compare_attempts, report, accounts!inner(event_date, created_at, status, contributors!inner(phone_hash))")
       .eq("status", "done")
       .eq("submission_kind", "first_hand")
       .lt("compare_attempts", MAX_COMPARE_ATTEMPTS)
@@ -167,6 +179,7 @@ export class SupabaseStoryStore implements StoryStore {
       const account = one(row.accounts);
       return toPlace({
         accountId,
+        phoneConfirmed: phoneConfirmed(account.contributors),
         report: row.report as FactCheckReport,
         writerDate: (account.event_date as string | null) ?? null,
         savedOn: String(account.created_at).slice(0, 10),
@@ -191,23 +204,18 @@ export class SupabaseStoryStore implements StoryStore {
   async createStory(s: NewStory) {
     const { data, error } = await this.sb
       .from("stories")
-      .insert({
-        country: s.country,
-        event_type: s.eventType,
-        place: s.place?.slice(0, 200) ?? null,
-        event_date: s.eventDate,
-        summary: s.summary.slice(0, 2000),
-      })
+      .insert(eventRow(s))
       .select("id")
       .single();
     if (error || !data) this.fail("createStory");
     return data.id as string;
   }
 
-  async attach(storyId: string, accountId: string, claims: StoryClaim[], stances: Stances) {
+  async attach(storyId: string, accountId: string, claims: StoryClaim[], stances: Stances, event?: NewStory) {
     // Claims first: if a later step fails, the retry finds them and matches them.
     const updated_at = new Date().toISOString();
-    const saved = await this.sb.from("stories").update({ claims, updated_at, active_at: updated_at }).eq("id", storyId);
+    const row = { claims, updated_at, active_at: updated_at, ...(event && eventRow(event)) };
+    const saved = await this.sb.from("stories").update(row).eq("id", storyId);
     if (saved.error) this.fail("attach claims");
     const linked = await this.sb
       .from("story_accounts")
@@ -233,7 +241,7 @@ export class SupabaseStoryStore implements StoryStore {
     const { data, error } = await this.sb
       .from("story_accounts")
       .select(
-        "account_id, stances, accounts!inner(contributor_id, raw_text, created_at, status, contributors!inner(created_at), fact_checks(submission_kind, report))",
+        "account_id, stances, accounts!inner(contributor_id, raw_text, created_at, status, contributors!inner(created_at, phone_hash), fact_checks(submission_kind, report))",
       )
       .eq("story_id", storyId)
       .neq("accounts.status", "withdrawn")
@@ -249,6 +257,7 @@ export class SupabaseStoryStore implements StoryStore {
         {
           accountId: row.account_id as string,
           contributorId: account.contributor_id as string,
+          phoneConfirmed: phoneConfirmed(account.contributors),
           contributorSince: one(account.contributors).created_at as string,
           savedAt: account.created_at as string,
           kind: check.submission_kind as StoryMember["kind"],
@@ -305,12 +314,15 @@ export class SupabaseStoryStore implements StoryStore {
 
   async updateStory(id: string, patch: StoryPatch, conditions: UpdateConditions = {}) {
     const row: Row = { updated_at: new Date().toISOString() };
-    for (const [key, value] of Object.entries(patch)) row[COLUMN[key as keyof StoryPatch]] = value;
+    const { takenDown, ...rest } = patch;
+    for (const [key, value] of Object.entries(rest)) row[COLUMN[key as keyof typeof rest]] = value;
     if (patch.evaluation) row.people = patch.evaluation.people;
-    if (patch.editorDecision === null) row.editor_decision = "none";
-    if (patch.editorDecision) row.active_at = row.updated_at;
+    if (takenDown !== undefined) {
+      row.editor_decision = takenDown ? "reject" : "none";
+      row.active_at = row.updated_at;
+    }
     let query = this.sb.from("stories").update(row).eq("id", id);
-    if (conditions.unlessRejected) query = query.neq("editor_decision", "reject");
+    if (conditions.unlessTakenDown) query = query.neq("editor_decision", "reject");
     if (conditions.ifCheckedAt) query = query.eq("news_check->>checkedAt", conditions.ifCheckedAt);
     const { data, error } = await query.select("id");
     if (error || !data) this.fail("updateStory");
@@ -362,6 +374,7 @@ export class SupabaseStoryStore implements StoryStore {
       .from("stories")
       .select("*")
       .is("published_at", null)
+      .neq("editor_decision", "reject")
       .not(listedAt, "is", null)
       .order(listedAt, { ascending: false })
       .limit(limit);
@@ -381,6 +394,7 @@ export class SupabaseStoryStore implements StoryStore {
 /** What the story store needs from the in-memory account store. */
 export interface MemoryTables {
   contributorSince(contributorId: string): string;
+  phoneConfirmed(contributorId: string): boolean;
   accounts: Map<string, { contributorId: string; rawText: string; eventDate: string | null; createdAt: string }>;
   checks: Map<string, { status: string; submission_kind: string | null; report: FactCheckReport | null; created_at: string }>;
 }
@@ -415,6 +429,7 @@ export class MemoryStoryStore implements StoryStore {
       if (check.status !== "done" || check.submission_kind !== "first_hand" || attempts >= MAX_COMPARE_ATTEMPTS) continue;
       return toPlace({
         accountId,
+        phoneConfirmed: this.tables.phoneConfirmed(account.contributorId),
         report: check.report,
         writerDate: account.eventDate,
         savedOn: account.createdAt.slice(0, 10),
@@ -445,15 +460,15 @@ export class MemoryStoryStore implements StoryStore {
       checksRun: 0,
       checkStartedAt: null,
       article: null,
-      editorDecision: null,
+      takenDown: false,
       publishedAt: null,
       log: [],
     });
     return id;
   }
 
-  async attach(storyId: string, accountId: string, claims: StoryClaim[], stances: Stances) {
-    this.set(storyId, { claims: copy(claims) });
+  async attach(storyId: string, accountId: string, claims: StoryClaim[], stances: Stances, event?: NewStory) {
+    this.set(storyId, { claims: copy(claims), ...event });
     this.placed.set(accountId, { storyId, stances: copy(stances) });
   }
 
@@ -475,6 +490,7 @@ export class MemoryStoryStore implements StoryStore {
         {
           accountId,
           contributorId: account.contributorId,
+          phoneConfirmed: this.tables.phoneConfirmed(account.contributorId),
           contributorSince: this.tables.contributorSince(account.contributorId),
           savedAt: account.createdAt,
           kind: check.report.submissionKind,
@@ -511,7 +527,7 @@ export class MemoryStoryStore implements StoryStore {
 
   async updateStory(id: string, patch: StoryPatch, conditions: UpdateConditions = {}) {
     const story = this.stories.get(id);
-    if (!story || (conditions.unlessRejected && story.editorDecision === "reject")) return false;
+    if (!story || (conditions.unlessTakenDown && story.takenDown)) return false;
     if (conditions.ifCheckedAt && story.check?.checkedAt !== conditions.ifCheckedAt) return false;
     this.set(id, copy(patch));
     return true;
@@ -541,7 +557,7 @@ export class MemoryStoryStore implements StoryStore {
   async listFalse(limit: number) {
     const listedAt = (s: StoryRecord) => s.check?.falseReport?.listedAt ?? "";
     return this.all()
-      .filter((s) => s.publishedAt === null && listedAt(s) !== "")
+      .filter((s) => s.publishedAt === null && !s.takenDown && listedAt(s) !== "")
       .sort((a, b) => listedAt(b).localeCompare(listedAt(a)))
       .slice(0, limit);
   }

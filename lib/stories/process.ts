@@ -61,6 +61,11 @@ export async function moveStories(options: { deadline: number; alsoOpen?: number
   for (const id of ids) await moveStory(id, options.deadline);
 }
 
+/** Apply the rules to a story with what is known now, without starting any AI work. Quick. */
+export async function settleStory(id: string): Promise<void> {
+  await advanceStory(id, getStoryStore(), null, { maxChecksPerDay: 0 });
+}
+
 /** Move one story forward as far as it can go now. */
 export async function moveStory(id: string, deadline: number): Promise<void> {
   try {

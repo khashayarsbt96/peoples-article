@@ -313,12 +313,15 @@ class SupabaseStore implements Store {
 export class MemoryStore implements Store {
   private contributors = new Map<string, string>();
   private joined = new Map<string, string>();
+  /** Contributors who signed in without a confirmed phone number (passkeys). */
+  readonly withoutPhone = new Set<string>();
   readonly accounts = new Map<string, NewAccount & { createdAt: string }>();
   readonly checks = new Map<string, ReturnType<typeof checkRow> & { created_at: string }>();
   readonly stories = new MemoryStoryStore({
     accounts: this.accounts,
     checks: this.checks,
     contributorSince: (id) => this.joined.get(id) ?? new Date(0).toISOString(),
+    phoneConfirmed: (id) => !this.withoutPhone.has(id),
   });
 
   async upsertContributor(phoneHash: string) {
