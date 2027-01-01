@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { fakeOtp } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
 import { smsConfigured } from "@/lib/otp";
@@ -43,11 +44,11 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
         </>
       )}
 
-      {telegram && sms && <h2 className="login-or">{t.telegram.or}</h2>}
+      {telegram && sms && <h2 className="login-or">{fakeOtp ? t.telegram.orDemo : t.telegram.or}</h2>}
 
       {sms && (
         <>
-          <p className="muted">{t.explain}</p>
+          <p className="muted">{fakeOtp ? t.demoExplain : t.explain}</p>
           <LoginForm lang={lang} t={t} />
         </>
       )}
