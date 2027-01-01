@@ -43,6 +43,7 @@ export default async function FalseReports({ lang, limit }: { lang: Locale; limi
                 )}
                 {fill(t.checkedOn, { date: day.format(new Date(r.checkedAt)) })}
               </p>
+              <p className="story-note">{t.note}</p>
             </li>
           ))}
         </ul>

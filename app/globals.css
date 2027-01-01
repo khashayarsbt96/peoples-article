@@ -129,6 +129,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .story-text p { margin-block: 0 1rem; }
 .story-brief { font-size: 1.05rem; }
 .story-meta { font-size: 0.875rem; color: var(--muted); }
+.story-note { border-inline-start: 3px solid currentColor; padding-inline-start: 0.75rem; font-size: 0.875rem; }
 .story-badge {
   display: inline-block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em;
   background: var(--warn-bg); padding: 0.15rem 0.5rem;
@@ -156,6 +157,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
 .site-footer { background: var(--header); padding-block: 2rem; font-size: 0.875rem; }
 .site-footer h2 { font-size: 1rem; margin-block: 0 0.5rem; }
+.site-footer p { margin-block: 0 1.25rem; max-width: 70ch; }
 .site-footer ul { margin: 0; padding-inline-start: 1.25rem; }
 
 /* ---------- Small screens ---------- */

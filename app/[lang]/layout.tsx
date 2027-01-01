@@ -77,6 +77,8 @@ export default async function RootLayout({ children, params }: LayoutProps<"/[la
 
         <footer className="site-footer">
           <div className="container">
+            <h2>{t.home.aboutTitle}</h2>
+            <p>{t.home.about}</p>
             <h2>{t.home.privacyTitle}</h2>
             <ul>
               <li>{t.home.privacy1}</li>

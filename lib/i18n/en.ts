@@ -20,6 +20,9 @@ const en = {
   },
   home: {
     pilot: "Pilot: Israel and Iran. Hebrew, Persian and English.",
+    aboutTitle: "Where the stories come from",
+    about:
+      "The stories on this site come from people who write to us about things they saw or lived through themselves. They are responsible for what they send. An AI compares their accounts, checks them against the news and writes the articles. When enough accounts agree, a story can be published automatically. An editor decides on some of them. A label on each article says whether news sources confirm it. The site's owner does not write the accounts or the articles, and they do not express the owner's personal views. Articles can contain mistakes.",
     privacyTitle: "How we protect you",
     privacy1: "We never store your phone number. We keep only a scrambled (hashed) copy to recognise you.",
     privacy2: "Your name is never shown. Published stories show only how many people reported them.",
@@ -38,6 +41,12 @@ const en = {
     },
     readMore: "Read the article",
     eventDate: "Date of the event: {date}",
+    byline: "Written by AI, not by the site's owner, from accounts sent in by several people. It does not express the owner's views.",
+    note:
+      "This story is based on accounts sent in by several people, who are responsible for what they wrote. AI checked the accounts against news sources, combined them and wrote the article. AI can make mistakes.",
+    noteNoNews:
+      "This story is based on accounts sent in by several people, who are responsible for what they wrote. AI combined the accounts and wrote the article. It looked for news reports about the event and found none yet. AI can make mistakes.",
+    noteShort: "Based on accounts from several people. Written by AI, which can make mistakes.",
     howTitle: "How this was checked",
     howPeople:
       "{n} different people wrote about this first-hand. The article uses only what several of them said. Who they are is never shown.",
@@ -92,6 +101,7 @@ const en = {
     claim: "The claim",
     fact: "What news outlets report",
     checkedOn: "Checked on {date}",
+    note: "AI compared this claim with news reports and wrote this text. An editor approved it before it was listed here. AI can make mistakes.",
     howTitle: "How a claim ends up here",
     how: "Credible news outlets report the opposite, and an editor has confirmed it. If the news simply hasn't covered something, we don't list it here, because that doesn't make it false.",
     people: "People who sent these claims may have been honestly mistaken. We never show who they are.",
@@ -122,6 +132,7 @@ const en = {
       "Tell me what happened, in your own words and your own language. Include what you saw, where (city or area is enough) and when. Leave out names and anything that could identify you.",
     placeholder: "Write your account here…",
     signInNote: "Before the draft is made, you will be asked to sign in with your phone number.",
+    responsibility: "You are responsible for what you write. Write only what you saw or lived through yourself.",
     countryLabel: "Country",
     countryNone: "Choose…",
     countries: { IL: "Israel", IR: "Iran" },
