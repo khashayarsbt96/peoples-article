@@ -1,20 +1,55 @@
 import { notFound, redirect } from "next/navigation";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
+import { smsConfigured } from "@/lib/otp";
 import { getSession } from "@/lib/session";
+import { telegramConfigured } from "@/lib/telegram";
 import LoginForm from "./LoginForm";
 
-export default async function LoginPage({ params }: PageProps<"/[lang]/login">) {
+export default async function LoginPage({ params, searchParams }: PageProps<"/[lang]/login">) {
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
   if (await getSession()) redirect(`/${lang}`);
   const t = getDictionary(lang).login;
+  const telegram = telegramConfigured();
+  const sms = smsConfigured();
+
+  // Set when Telegram sends the writer back without a completed sign-in.
+  const { error } = await searchParams;
+  const message =
+    typeof error === "string" && Object.hasOwn(t.errors, error) ? t.errors[error as keyof typeof t.errors] : null;
 
   return (
     <div className="narrow stack">
       <h1>{t.title}</h1>
-      <p className="muted">{t.explain}</p>
-      <LoginForm lang={lang} t={t} />
+      {message && (
+        <p role="alert" className="error">
+          {message}
+        </p>
+      )}
+
+      {telegram && (
+        <>
+          <p className="muted">{t.telegram.explain}</p>
+          <div className="row">
+            {/* A plain link: this leaves our site, so it must not be prefetched. */}
+            <a className="button" href={`/api/auth/telegram/start?lang=${lang}`}>
+              {t.telegram.button}
+            </a>
+          </div>
+        </>
+      )}
+
+      {telegram && sms && <h2 className="login-or">{t.telegram.or}</h2>}
+
+      {sms && (
+        <>
+          <p className="muted">{t.explain}</p>
+          <LoginForm lang={lang} t={t} />
+        </>
+      )}
+
+      {!telegram && !sms && !message && <p className="error">{t.errors.not_configured}</p>}
     </div>
   );
 }

@@ -20,6 +20,10 @@ export const env = {
   twilioAuthToken: read("TWILIO_AUTH_TOKEN"),
   twilioVerifyServiceSid: read("TWILIO_VERIFY_SERVICE_SID"),
 
+  /** "Log in with Telegram", from BotFather > Login Widget. */
+  telegramClientId: read("TELEGRAM_CLIENT_ID"),
+  telegramClientSecret: read("TELEGRAM_CLIENT_SECRET"),
+
   supabaseUrl: read("SUPABASE_URL"),
   supabaseServiceRoleKey: read("SUPABASE_SERVICE_ROLE_KEY"),
 
