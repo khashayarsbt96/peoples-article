@@ -10,13 +10,15 @@
     "test": "vitest run"
   },
   "engines": {
-    "node": ">=20.9"
+    "node": ">=22"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@fontsource-variable/inter": "^5.3.1",
     "@fontsource-variable/noto-sans-hebrew": "^5.3.1",
     "@fontsource-variable/vazirmatn": "^5.3.1",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@supabase/supabase-js": "^2.120.0",
     "jose": "^6.3.0",
     "next": "^16.5.1",

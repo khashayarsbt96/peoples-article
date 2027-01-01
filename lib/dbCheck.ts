@@ -15,6 +15,7 @@ import { env } from "./env";
 
 const TABLES = [
   "contributors",
+  "passkeys",
   "accounts",
   "fact_checks",
   "stories",
@@ -98,6 +99,7 @@ export async function checkDatabase(): Promise<DatabaseCheck> {
   const phoneHash = createHash("sha256").update(randomBytes(32)).digest("hex");
   let accountId: string | null = null;
   let storyId: string | null = null;
+  let passkeyWriter: string | null = null;
   try {
     const contributorId = await db.accounts.upsertContributor(phoneHash, "en");
     accountId = await db.accounts.saveAccount({
@@ -123,6 +125,22 @@ export async function checkDatabase(): Promise<DatabaseCheck> {
     await db.stories.attach(storyId, accountId, [], {});
     add(true, "Saved a made-up account and story");
 
+    // Not a working key, only text in the right places.
+    const passkeyId = `check-${phoneHash.slice(0, 32)}`;
+    passkeyWriter = await db.accounts.createPasskeyContributor({ id: passkeyId, publicKey: "made-up", counter: 0 }, "en");
+    await db.accounts.setPasskeyCounter(passkeyId, 1);
+    const passkey = await db.accounts.findPasskey(passkeyId);
+    const counted = await db.accounts.countPasskeyContributors(new Date(Date.now() - 60 * 60_000).toISOString());
+    const found = passkey?.contributorId === passkeyWriter && passkey.counter === 1 && counted >= 1;
+    add(found, found ? "Saved a made-up passkey and found it again" : "The made-up passkey did not come back as it was saved");
+    // These only look, and change nothing.
+    await Promise.all([
+      db.accounts.isPasskeyContributor(passkeyWriter),
+      db.accounts.countPasskeyAccounts(new Date().toISOString()),
+      db.accounts.listForEditor(1),
+      db.stories.nextToPlace(new Set()),
+    ]);
+
     const [mine, account, story] = await Promise.all([
       db.accounts.listMyAccounts(contributorId, 5),
       db.accounts.getForEditor(accountId),
@@ -133,6 +151,7 @@ export async function checkDatabase(): Promise<DatabaseCheck> {
       mine[0].id === accountId &&
       mine[0].story?.id === storyId &&
       account?.rawText === TEXT &&
+      account.phoneConfirmed &&
       account.check?.status === "done" &&
       story?.summary === TITLE;
     add(same, same ? "Read them back, with English, Persian and Hebrew text intact" : "What was read back differs from what was saved");
@@ -140,7 +159,7 @@ export async function checkDatabase(): Promise<DatabaseCheck> {
     // Store errors name the step only, never the data.
     add(false, `Saving or reading stopped: ${clean(e instanceof Error ? e.message : "unknown error")}`);
   } finally {
-    add(...(await removeTestData(db, phoneHash, accountId, storyId)));
+    add(...(await removeTestData(db, phoneHash, passkeyWriter, accountId, storyId)));
   }
   return done();
 }
@@ -149,12 +168,14 @@ export async function checkDatabase(): Promise<DatabaseCheck> {
 async function removeTestData(
   db: NonNullable<ReturnType<typeof openDatabaseForCheck>>,
   phoneHash: string,
+  passkeyWriter: string | null,
   accountId: string | null,
   storyId: string | null,
 ): Promise<[boolean, string]> {
   try {
     const removed = await Promise.all([
       db.sb.from("contributors").delete().eq("phone_hash", phoneHash),
+      ...(passkeyWriter ? [db.sb.from("contributors").delete().eq("id", passkeyWriter)] : []),
       ...(storyId ? [db.sb.from("stories").delete().eq("id", storyId)] : []),
     ]);
     const left = await Promise.all([
@@ -165,5 +186,5 @@ async function removeTestData(
   } catch {
     // Reported below.
   }
-  return [false, `The made-up data could not be deleted (story ${storyId ?? "none"}, account ${accountId ?? "none"})`];
+  return [false, `The made-up data could not be deleted (story ${storyId ?? "none"}, account ${accountId ?? "none"}, passkey writer ${passkeyWriter ?? "none"})`];
 }

@@ -35,7 +35,11 @@ export interface StoryStore {
   /** Take the comparing lock for a while. False if another server holds it. */
   lock(holder: string, ms: number): Promise<boolean>;
   unlock(holder: string): Promise<void>;
-  /** The oldest first-hand account that has been read but is in no story yet. */
+  /**
+   * The oldest first-hand account that has been read but is in no story yet.
+   * Accounts from passkey writers wait here until the publishing rules know how
+   * to treat people without a confirmed number.
+   */
   nextToPlace(skip: Set<string>): Promise<AccountToPlace | null>;
   /** Stories about events up to `days` before or after a day, rejected ones included. */
   storiesAround(day: string, days: number): Promise<StoryRecord[]>;
@@ -153,11 +157,12 @@ export class SupabaseStoryStore implements StoryStore {
   async nextToPlace(skip: Set<string>) {
     const { data, error } = await this.sb
       .from("fact_checks")
-      .select("account_id, compare_attempts, report, accounts!inner(event_date, created_at, status)")
+      .select("account_id, compare_attempts, report, accounts!inner(event_date, created_at, status, contributors!inner(phone_hash))")
       .eq("status", "done")
       .eq("submission_kind", "first_hand")
       .lt("compare_attempts", MAX_COMPARE_ATTEMPTS)
       .eq("accounts.status", "submitted")
+      .not("accounts.contributors.phone_hash", "is", null)
       .order("created_at", { ascending: true })
       .limit(skip.size + 1);
     if (error || !data) this.fail("nextToPlace");
@@ -381,6 +386,7 @@ export class SupabaseStoryStore implements StoryStore {
 /** What the story store needs from the in-memory account store. */
 export interface MemoryTables {
   contributorSince(contributorId: string): string;
+  phoneConfirmed(contributorId: string): boolean;
   accounts: Map<string, { contributorId: string; rawText: string; eventDate: string | null; createdAt: string }>;
   checks: Map<string, { status: string; submission_kind: string | null; report: FactCheckReport | null; created_at: string }>;
 }
@@ -412,6 +418,7 @@ export class MemoryStoryStore implements StoryStore {
       const account = this.tables.accounts.get(accountId);
       const attempts = this.failures.get(accountId) ?? 0;
       if (!account || !check.report || skip.has(accountId) || this.placed.has(accountId)) continue;
+      if (!this.tables.phoneConfirmed(account.contributorId)) continue;
       if (check.status !== "done" || check.submission_kind !== "first_hand" || attempts >= MAX_COMPARE_ATTEMPTS) continue;
       return toPlace({
         accountId,

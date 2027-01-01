@@ -1,11 +1,12 @@
 import { notFound, redirect } from "next/navigation";
-import { fakeOtp } from "@/lib/env";
+import { env, fakeOtp } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
 import { smsConfigured } from "@/lib/otp";
 import { getSession } from "@/lib/session";
 import { telegramConfigured } from "@/lib/telegram";
 import LoginForm from "./LoginForm";
+import PasskeySignIn from "./PasskeySignIn";
 
 export default async function LoginPage({ params, searchParams }: PageProps<"/[lang]/login">) {
   const { lang } = await params;
@@ -44,7 +45,16 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
         </>
       )}
 
-      {telegram && sms && <h2 className="login-or">{fakeOtp ? t.telegram.orDemo : t.telegram.or}</h2>}
+      {telegram && <h2 className="login-or">{t.passkey.heading}</h2>}
+      <p className="muted">{t.passkey.explain}</p>
+      <p className="warning" role="note">
+        {t.passkey.trace}
+      </p>
+      <p className="muted">{t.passkey.rule}</p>
+      {env.demoMode && <p className="muted">{t.passkey.demo}</p>}
+      <PasskeySignIn lang={lang} t={t} />
+
+      {sms && <h2 className="login-or">{fakeOtp ? t.telegram.orDemo : t.telegram.or}</h2>}
 
       {sms && (
         <>
@@ -52,8 +62,6 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
           <LoginForm lang={lang} t={t} />
         </>
       )}
-
-      {!telegram && !sms && !message && <p className="error">{t.errors.not_configured}</p>}
     </div>
   );
 }

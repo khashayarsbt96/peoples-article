@@ -7,7 +7,7 @@ A browser app where ordinary people write first-hand accounts of what is happeni
 ## What works now (Phase 1, first milestone)
 
 - `/en`, `/fa`, `/he` with automatic language detection, a language switcher and full RTL support.
-- Phone sign-in through Telegram, which confirms the number for free (see [Sign-in](#sign-in)). SMS codes through Twilio Verify are optional. **The phone number is never stored**: only an HMAC-SHA256 hash keyed with a server-only pepper.
+- Phone sign-in through Telegram, which confirms the number for free (see [Sign-in](#sign-in)). SMS codes through Twilio Verify are optional. **The phone number is never stored**: only an HMAC-SHA256 hash keyed with a server-only pepper. Writers who don't want to share a number can use a passkey instead.
 - The writing screen: the writer types an account (optional country, rough place, date), the assistant (Claude) rewrites it in article style in the same language, lists anything unclear instead of guessing, and the writer edits and approves before it is saved. They can also keep their original text.
 - "Never add facts" is enforced twice: by the assistant's instructions, and by a deterministic check that flags any number in the draft that was not in the original.
 
@@ -79,20 +79,31 @@ Never set `DEMO_MODE` on the real site: anyone can sign in with any number.
 
 ## Sign-in
 
-Writers prove they have a real phone number, which is what makes counting people meaningful.
+Writers choose one of two ways. Telegram shows that they have a real phone number, which is what makes counting people meaningful. A passkey tells us nothing about them, so stories from passkey writers need stronger proof.
 
 - **Telegram** ([lib/telegram.ts](lib/telegram.ts)), the main way: [Log in with Telegram](https://core.telegram.org/bots/telegram-login) gives us the number Telegram has already confirmed. It is free and works for Iranian and Israeli numbers. We ask for the number only. In BotFather, open the bot's *Login Widget* and register both `https://YOUR-SITE` and `https://YOUR-SITE/api/auth/telegram/callback`.
+- **Passkeys** ([lib/passkeys.ts](lib/passkeys.ts)), without a number: see [Passkeys](#passkeys).
 - **SMS codes** ([lib/otp.ts](lib/otp.ts)), optional: Twilio Verify. [Twilio has blocked all messages to Iran since March 15, 2025](https://www.twilio.com/en-us/guidelines/ir/sms), so this cannot be the only way in. The SMS form is hidden until the three Twilio settings exist.
 
-Both ways produce the same hash, so one number is one contributor however they sign in. With the Telegram settings present, the Telegram button also appears in demo mode, so it can be tried before the site opens.
+Telegram and SMS produce the same hash, so one number is one contributor however they sign in. With the Telegram settings present, the Telegram button also appears in demo mode, so it can be tried before the site opens.
 
-To add another way in (for people without Telegram), write a module that ends with a confirmed `+`-number, then hash it and create the session as [the Telegram callback](app/api/auth/telegram/callback/route.ts) does, and add its button to [the sign-in page](app/[lang]/login/page.tsx).
+To add another way to confirm a number, write a module that ends with a confirmed `+`-number, then hash it and create the session as [the Telegram callback](app/api/auth/telegram/callback/route.ts) does, and add its button to [the sign-in page](app/[lang]/login/page.tsx).
 
 Telegram is blocked inside Iran, so writers there need a VPN to sign in. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
 
 **What a sign-in leaves on the writer's phone** (seen on a real sign-in, January 1, 2027): a message in the official Telegram chat naming the site and the bot, with the browser, IP address and city, and a session called *Telegram Widgets* under Settings → Devices, which does not name the site. The sign-in page warns about both and says how to remove them.
 
 **What Telegram sends us.** We request only `openid phone`, the least that gives a number. Telegram sends the name, username, picture and account ID anyway (seen January 1, 2027), although [its documentation](https://core.telegram.org/bots/telegram-login) puts them under a separate `profile` scope, and describes no way to leave them out. [lib/telegram.ts](lib/telegram.ts) passes on the number and drops the rest, so none of it reaches the database, a cookie or the logs; [a test](tests/telegram.test.ts) checks this. To see what arrives now, sign in while demo mode is on and look for `telegram: fields received` in the Vercel logs: it lists field names, never values.
+
+### Passkeys
+
+The writer's device makes a key pair and unlocks it with a fingerprint, face or screen lock. We store a random key id, the public key, a sign-in counter, the language and the sign-up time. We ask for no name, number, email or device model. The device lists the passkey under a random label such as *Writer 7K2F*, which we don't store.
+
+- **How they are marked.** A passkey writer has no `phone_hash` in `contributors`. Editors see a *Passkey* mark on their accounts.
+- **How they count.** One person can make any number of passkeys. So their accounts are saved and read, but wait outside the stories (`nextToPlace` in [lib/stories/store.ts](lib/stories/store.ts)) until the publishing rule for them is in: 30 accounts agree and news outlets confirm it.
+- **Limits.** All passkey writers together share two daily limits, counted in the database, because every account costs AI money: `MAX_NEW_PASSKEYS_PER_DAY` and `MAX_PASSKEY_READS_PER_DAY`. Article drafts are limited per writer and per connection, in memory only, so also set a monthly spend limit in the Claude Console.
+- **What it leaves on the writer's device.** An entry with this website's name in the saved passwords ([Apple](https://support.apple.com/en-gu/104955), [Google](https://support.google.com/chrome/answer/13168025)), which may be copied to the writer's Apple or Google account. Unlike Telegram's message, it can't be deleted without losing the account, because there is no other way back in.
+- **Passkeys belong to the web address.** If the site moves to another address, existing passkeys stop working there, so choose the final address before real writers join. [Related origins](https://web.dev/articles/webauthn-related-origin-requests) can soften a later move, but not in every browser, and only while the old address stays online.
 
 ## Configuration
 
@@ -111,12 +122,14 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 | `CLAUDE_CHECK_MODEL` | Optional, checks the news and writes the article, defaults to `claude-opus-5-5` |
 | `MAX_NEWS_CHECKS_PER_DAY` | Optional, defaults to `10` |
 | `FACTCHECK_PROVIDER` | Optional, defaults to `claude` (the only one so far) |
+| `MAX_NEW_PASSKEYS_PER_DAY` | Optional, new passkey writers in 24 hours, defaults to `100` |
+| `MAX_PASSKEY_READS_PER_DAY` | Optional, accounts from passkey writers read right away in 24 hours, defaults to `100` |
 | `CRON_SECRET` | Generate a random string of letters and numbers (at least 16). Vercel sends it to the scheduled job |
 | `EDITOR_IDS` | Private IDs of the editors, separated by commas. Each person finds theirs at the bottom of their "Your accounts" page |
 
-Database: run [0001_init.sql](supabase/migrations/0001_init.sql), [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql), [0003_stories.sql](supabase/migrations/0003_stories.sql) and [0004_server_access.sql](supabase/migrations/0004_server_access.sql), in that order, in the Supabase SQL editor (or `supabase db push`). When creating the project, leave **Enable Data API** on, because the server talks to the database through it. Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
+Database: run [0001_init.sql](supabase/migrations/0001_init.sql), [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql), [0003_stories.sql](supabase/migrations/0003_stories.sql), [0004_server_access.sql](supabase/migrations/0004_server_access.sql) and [0005_passkeys.sql](supabase/migrations/0005_passkeys.sql), in that order, in the Supabase SQL editor (or `supabase db push`). When creating the project, leave **Enable Data API** on, because the server talks to the database through it. Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
 
-**Checking the connection.** `/api/db-check?key=...` shows a short report: it saves a made-up account and story with the site's own code, reads them back and deletes them. It uses the real database even in demo mode, which otherwise ignores it. Only the link with the right key runs it; [the route](app/api/db-check/route.ts) holds the key's SHA-256 and says how to change it. Use it after changing a key, or to see whether a free Supabase project has gone to sleep.
+**Checking the connection.** `/api/db-check?key=...` shows a short report: it saves a made-up account, story and passkey with the site's own code, reads them back and deletes them. It uses the real database even in demo mode, which otherwise ignores it. Only the link with the right key runs it; [the route](app/api/db-check/route.ts) holds the key's SHA-256 and says how to change it. Use it after changing a key, or to see whether a free Supabase project has gone to sleep.
 
 ## Privacy design
 

@@ -94,7 +94,8 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/editor">
                   <td>
                     <Link href={`/${lang}/editor/${a.id}`} dir="auto">
                       {a.title ?? a.preview}
-                    </Link>
+                    </Link>{" "}
+                    {!a.phoneConfirmed && <span className="chip">{t.passkeyChip}</span>}
                   </td>
                   <td className="small">{a.submissionKind ? t.kinds[a.submissionKind] : "–"}</td>
                   <td>
