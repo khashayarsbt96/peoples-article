@@ -20,6 +20,9 @@ const en = {
   },
   home: {
     pilot: "Pilot: Israel and Iran. Hebrew, Persian and English.",
+    aboutTitle: "Where the stories come from",
+    about:
+      "The stories on this site are based on what people wrote to us about things they saw or lived through themselves. An AI compares their accounts, checks them against the news and writes the articles. An editor also reviews some of them. The site's owner does not write the accounts, and the articles do not express the owner's personal views. Articles can contain mistakes.",
     privacyTitle: "How we protect you",
     privacy1: "We never store your phone number. We keep only a scrambled (hashed) copy to recognise you.",
     privacy2: "Your name is never shown. Published stories show only how many people reported them.",
@@ -38,6 +41,7 @@ const en = {
     },
     readMore: "Read the article",
     eventDate: "Date of the event: {date}",
+    byline: "Written by an AI from the accounts of people who reported this. It does not express the views of the site's owner.",
     howTitle: "How this was checked",
     howPeople:
       "{n} different people wrote about this first-hand. The article uses only what several of them said. Who they are is never shown.",
