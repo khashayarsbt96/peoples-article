@@ -7,7 +7,7 @@ A browser app where ordinary people write first-hand accounts of what is happeni
 ## What works now (Phase 1, first milestone)
 
 - `/en`, `/fa`, `/he` with automatic language detection, a language switcher and full RTL support.
-- Phone sign-in with a one-time SMS code (Twilio Verify). **The phone number is never stored**: only an HMAC-SHA256 hash keyed with a server-only pepper.
+- Phone sign-in through Telegram, which confirms the number for free (see [Sign-in](#sign-in)). SMS codes through Twilio Verify are optional. **The phone number is never stored**: only an HMAC-SHA256 hash keyed with a server-only pepper.
 - The writing screen: the writer types an account (optional country, rough place, date), the assistant (Claude) rewrites it in article style in the same language, lists anything unclear instead of guessing, and the writer edits and approves before it is saved. They can also keep their original text.
 - "Never add facts" is enforced twice: by the assistant's instructions, and by a deterministic check that flags any number in the draft that was not in the original.
 
@@ -77,6 +77,19 @@ With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the w
 
 Never set `DEMO_MODE` on the real site: anyone can sign in with any number.
 
+## Sign-in
+
+Writers prove they have a real phone number, which is what makes counting people meaningful.
+
+- **Telegram** ([lib/telegram.ts](lib/telegram.ts)), the main way: [Log in with Telegram](https://core.telegram.org/bots/telegram-login) gives us the number Telegram has already confirmed. It is free and works for Iranian and Israeli numbers. We ask for the number only, not the name, username or picture. In BotFather, open the bot's *Login Widget* and register both `https://YOUR-SITE` and `https://YOUR-SITE/api/auth/telegram/callback`.
+- **SMS codes** ([lib/otp.ts](lib/otp.ts)), optional: Twilio Verify. [Twilio has blocked all messages to Iran since March 15, 2025](https://www.twilio.com/en-us/guidelines/ir/sms), so this cannot be the only way in. The SMS form is hidden until the three Twilio settings exist.
+
+Both ways produce the same hash, so one number is one contributor however they sign in. With the Telegram settings present, the Telegram button also appears in demo mode, so it can be tried before the site opens.
+
+To add another way in (for people without Telegram), write a module that ends with a confirmed `+`-number, then hash it and create the session as [the Telegram callback](app/api/auth/telegram/callback/route.ts) does, and add its button to [the sign-in page](app/[lang]/login/page.tsx).
+
+Telegram is blocked inside Iran, so writers there need a VPN to sign in. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
+
 ## Configuration
 
 Every secret is an environment variable; see [.env.example](.env.example). In production, add them in **Vercel → Project → Settings → Environment Variables**. Never commit them or paste them into chat.
@@ -84,7 +97,8 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 | Variable | Where to get it |
 |---|---|
 | `SESSION_SECRET`, `PHONE_HASH_PEPPER` | Generate each with `openssl rand -base64 48`. Back up the pepper: changing it gives every contributor a new identity. |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Twilio console → Verify → create a service |
+| `TELEGRAM_CLIENT_ID`, `TELEGRAM_CLIENT_SECRET` | @BotFather in Telegram → your bot → Login Widget |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Optional, for SMS codes. Twilio console → Verify → create a service |
 | `SUPABASE_URL` | Supabase → **Connect** (top of the project page) → Project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API Keys → **Secret key** (starts with `sb_secret_`). It replaces the older `service_role` key, which Supabase is retiring in early 2027 |
 | `ANTHROPIC_API_KEY` | Claude Console (platform.claude.com) → API keys. Used for the writing assistant and the fact check |
@@ -104,10 +118,10 @@ Database: run [0001_init.sql](supabase/migrations/0001_init.sql), [0002_fact_che
 
 Contributor safety is the top risk, so:
 
-- **No phone numbers in our database.** Sign-in goes straight to Twilio Verify; we keep only `HMAC(number, pepper)`. We deliberately do not use Supabase's built-in phone login, because it stores the number in plain text. (Twilio itself keeps verification logs; review its data retention settings.)
+- **No phone numbers in our database.** Telegram (or Twilio Verify) confirms the number; we keep only `HMAC(number, pepper)`. We deliberately do not use Supabase's built-in phone login, because it stores the number in plain text. (Twilio itself keeps verification logs; review its data retention settings.)
 - No names, emails or IP addresses are stored. IPs are used in memory for rate limiting only.
 - Row Level Security is on with no policies, so the public Supabase key can read nothing; only the server uses the secret (service role) key.
-- Account text is never written to server logs, and errors from Twilio are not logged because they contain the number.
+- Account text is never written to server logs, and errors from Telegram and Twilio are not logged because they can contain the number.
 - Only the account text, rough place and date are sent to the AI; never the phone number or contributor id.
 - Fact-check web searches are about the public event only; the instructions forbid putting the writer's personal details or a private person's name in a query.
 - Published pages are built from a fixed list of fields, with no link to the accounts or who wrote them ([lib/stories/public.ts](lib/stories/public.ts)).
@@ -119,4 +133,4 @@ Known gaps before public launch: the rate limiter is in memory (move it to a sha
 
 ## Stack
 
-Next.js 16 (App Router, TypeScript) on Vercel, Supabase Postgres, Twilio Verify, Claude API via `@anthropic-ai/sdk`.
+Next.js 16 (App Router, TypeScript) on Vercel, Supabase Postgres, Telegram sign-in (Twilio Verify optional), Claude API via `@anthropic-ai/sdk`.

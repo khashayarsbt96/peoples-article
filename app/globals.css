@@ -152,6 +152,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .page { padding-block: 3rem 4rem; }
 .narrow { max-width: 440px; margin-inline: auto; padding-block: 3rem 4rem; padding-inline: 1rem; }
 .stack > * + * { margin-block-start: 1rem; }
+.login-or { font-size: 1rem; border-block-start: 1px solid var(--border); margin-block-start: 2rem; padding-block-start: 1.5rem; }
 
 /* ---------- Footer ---------- */
 

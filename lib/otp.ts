@@ -9,6 +9,11 @@ function client() {
   return twilio(env.twilioAccountSid, env.twilioAuthToken);
 }
 
+/** True when the text-message form can be offered: Twilio is set up, or codes are faked. */
+export function smsConfigured(): boolean {
+  return fakeOtp || Boolean(env.twilioAccountSid && env.twilioAuthToken && env.twilioVerifyServiceSid);
+}
+
 /**
  * Twilio Verify sends and checks the code. We pass the number to Twilio only
  * for delivery; our own database never sees it.

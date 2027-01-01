@@ -118,10 +118,20 @@ const en = {
     changeNumber: "Use a different number",
     sending: "Sending…",
     verifying: "Checking…",
+    telegram: {
+      explain:
+        "Telegram shares your number with us, to show that you are a real person. We never store it, and we don't ask for your name. Telegram will know that you signed in here.",
+      button: "Continue with Telegram",
+      or: "or get a code by text message",
+    },
     errors: {
       invalid_phone: "Please enter the full number starting with + and the country code.",
       invalid_code: "That code is not right or has expired. Please try again.",
       rate_limited: "Too many attempts. Please wait a few minutes and try again.",
+      telegram_cancelled: "You left Telegram before finishing. Please try again.",
+      telegram_no_phone:
+        "Telegram did not share your phone number. Please try again and allow sharing it. We do not store it.",
+      telegram_failed: "Signing in with Telegram did not work. Please try again.",
       not_configured: "Sign-in is not set up yet on this server.",
       generic: "Something went wrong. Please try again.",
     },
