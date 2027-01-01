@@ -53,6 +53,10 @@ export interface StoryStore {
 
   // --- Reading ---
   listPublished(limit: number): Promise<StoryRecord[]>;
+  /** Stories still gathering accounts, with at least this many people, by day of the event. */
+  listGathering(minPeople: number, limit: number): Promise<StoryRecord[]>;
+  /** Stories an editor listed as false, newest first. */
+  listFalse(limit: number): Promise<StoryRecord[]>;
   listForEditor(limit: number): Promise<StoryRecord[]>;
 }
 
@@ -329,6 +333,34 @@ export class SupabaseStoryStore implements StoryStore {
     return data.map(toRecord);
   }
 
+  async listGathering(minPeople: number, limit: number) {
+    const { data, error } = await this.sb
+      .from("stories")
+      .select("*")
+      .eq("status", "gathering")
+      .is("published_at", null)
+      .gte("people", minPeople)
+      // Older ones are no longer being worked on, so they are not "on review".
+      .gte("active_at", new Date(Date.now() - OPEN_DAYS * DAY_MS).toISOString())
+      .order("event_date", { ascending: false })
+      .limit(limit);
+    if (error || !data) this.fail("listGathering");
+    return data.map(toRecord);
+  }
+
+  async listFalse(limit: number) {
+    const listedAt = "news_check->falseReport->>listedAt";
+    const { data, error } = await this.sb
+      .from("stories")
+      .select("*")
+      .is("published_at", null)
+      .not(listedAt, "is", null)
+      .order(listedAt, { ascending: false })
+      .limit(limit);
+    if (error || !data) this.fail("listFalse");
+    return data.map(toRecord);
+  }
+
   async listForEditor(limit: number) {
     const { data, error } = await this.sb.from("stories").select("*").order("updated_at", { ascending: false }).limit(limit);
     if (error || !data) this.fail("listForEditor");
@@ -487,6 +519,21 @@ export class MemoryStoryStore implements StoryStore {
     return this.all()
       .filter((s) => s.publishedAt !== null)
       .sort((a, b) => b.publishedAt!.localeCompare(a.publishedAt!))
+      .slice(0, limit);
+  }
+
+  async listGathering(minPeople: number, limit: number) {
+    return this.all()
+      .filter((s) => s.status === "gathering" && s.publishedAt === null && (s.evaluation?.people ?? 0) >= minPeople)
+      .sort((a, b) => b.eventDate.localeCompare(a.eventDate))
+      .slice(0, limit);
+  }
+
+  async listFalse(limit: number) {
+    const listedAt = (s: StoryRecord) => s.check?.falseReport?.listedAt ?? "";
+    return this.all()
+      .filter((s) => s.publishedAt === null && listedAt(s) !== "")
+      .sort((a, b) => listedAt(b).localeCompare(listedAt(a)))
       .slice(0, limit);
   }
 

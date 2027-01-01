@@ -63,6 +63,7 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/editor">
                   <td>
                     <span className={`chip status-${s.status}`}>{dict.check.statuses[s.status]}</span>{" "}
                     {s.publishedAt && <span className="small">{t.stories.live}</span>}
+                    {s.check?.falseReport?.listedAt && <span className="small">{t.stories.onFalsePage}</span>}
                   </td>
                 </tr>
               ))}

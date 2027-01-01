@@ -4,26 +4,31 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { Dictionary } from "@/lib/i18n/en";
 
-/** Publish a story, keep it off the site, or take it down. */
+/** What an editor decides, as the API takes it. */
+type Decision = "publish" | "reject" | "list_false" | "unlist_false";
+
+export interface Choice {
+  decision: Decision;
+  label: string;
+  secondary?: boolean;
+}
+
+/** One button for each thing the editor can do with a story now. */
 export default function DecisionButtons({
   id,
   t,
-  canPublish,
-  canReject,
-  live,
+  choices,
 }: {
   id: string;
-  t: Dictionary["editor"]["stories"];
-  canPublish: boolean;
-  canReject: boolean;
-  live: boolean;
+  t: Pick<Dictionary["editor"]["stories"], "saving" | "error">;
+  choices: Choice[];
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Decision | null>(null);
   const [failed, setFailed] = useState(false);
 
-  async function send(decision: "publish" | "reject") {
-    setBusy(true);
+  async function send(decision: Decision) {
+    setBusy(decision);
     setFailed(false);
     try {
       const res = await fetch(`/api/editor/stories/${id}`, {
@@ -36,23 +41,25 @@ export default function DecisionButtons({
     } catch {
       setFailed(true);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
+  if (choices.length === 0) return null;
   return (
     <>
       <div className="row">
-        {canPublish && (
-          <button type="button" className="button" disabled={busy} onClick={() => send("publish")}>
-            {busy ? t.saving : t.publish}
+        {choices.map(({ decision, label, secondary }) => (
+          <button
+            key={decision}
+            type="button"
+            className={secondary ? "button secondary" : "button"}
+            disabled={busy !== null}
+            onClick={() => send(decision)}
+          >
+            {busy === decision ? t.saving : label}
           </button>
-        )}
-        {canReject && (
-          <button type="button" className="button secondary" disabled={busy} onClick={() => send("reject")}>
-            {live ? t.takeDown : t.reject}
-          </button>
-        )}
+        ))}
       </div>
       {failed && (
         <p role="alert" className="error">

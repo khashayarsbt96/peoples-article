@@ -114,6 +114,11 @@ export interface StoryCheck {
   verdicts: ClaimVerdict[];
   outside: OutsideCheck;
   searches: number;
+  /**
+   * Only when the news contradicts a main claim: what the Fake news page would
+   * say. Kept inside the check it rests on, so a newer check always drops it.
+   */
+  falseReport?: FalseReport;
 }
 
 const inEveryLanguage = (what: string) =>
@@ -126,6 +131,23 @@ export const ArticleSchema = z.object({
   reports_deaths_or_injuries: z.boolean().describe("The article says that people were killed or hurt."),
   names_private_individual: z.boolean().describe("The article names, or makes it possible to recognise, a private person."),
 });
+
+export const FalseReportSchema = z.object({
+  claim: inEveryLanguage("The claim that turned out to be false, in one neutral sentence, in English, Persian and Hebrew."),
+  fact: inEveryLanguage("What the news outlets report instead, in one or two sentences naming the outlets, in each language."),
+  names_private_individual: z.boolean().describe("The text names, or makes it possible to recognise, a private person."),
+});
+
+/** A claim the news contradicts, written up for the Fake news page. */
+export interface FalseReport {
+  claim: Record<Locale, string>;
+  fact: Record<Locale, string>;
+  writtenAt: string;
+  /** What an editor should know first, found by checks on the text. */
+  problems: ("numbers_unsupported" | "names_private_person")[];
+  /** When an editor confirmed it. Null while it is only a suggestion: readers never see those. */
+  listedAt: string | null;
+}
 
 export interface Article {
   headline: Record<Locale, string>;

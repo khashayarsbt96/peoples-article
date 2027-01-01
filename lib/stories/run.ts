@@ -3,6 +3,7 @@ import type { FactCheckAI, StructuredModel } from "../factcheck/ai";
 import { checkClaims } from "../factcheck/pipeline";
 import { MAX_POINTS, writeArticle } from "./article";
 import { checkDue, decide } from "./decide";
+import { wantsFalseReport, writeFalseReport } from "./falseReport";
 import { MATCH_RULES, candidates, placeAccount } from "./match";
 import { toCheckClaims } from "./prompts";
 import { evaluateStory, sharedClaims, trustOf } from "./score";
@@ -102,6 +103,19 @@ export async function advanceStory(id: string, store: StoryStore, ai: FactCheckA
 
   if (ai && inTime() && checkDue(current.story, current.evaluation, now().getTime())) {
     await checkNews(current.story, current.evaluation, store, ai, now(), options.maxChecksPerDay);
+    current = await load(id, store);
+    if (!current) return;
+  }
+
+  // Written for the editor to read. It stays off the site until they confirm it.
+  if (ai && inTime() && wantsFalseReport(current.story)) {
+    const basis = current.story.check!;
+    const result = await writeFalseReport(current.story, basis, ai.model, now());
+    const latest = await store.getStory(id);
+    // A newer check may say something else, so the text only goes with its own.
+    if (result.ok && latest && wantsFalseReport(latest) && latest.check!.checkedAt === basis.checkedAt) {
+      await store.updateStory(id, { check: { ...latest.check!, falseReport: result.value } });
+    }
     current = await load(id, store);
     if (!current) return;
   }
