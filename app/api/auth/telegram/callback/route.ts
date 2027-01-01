@@ -4,6 +4,7 @@ import { getStore } from "@/lib/db";
 import { requireSecret } from "@/lib/env";
 import { clientIp } from "@/lib/http";
 import { isLocale } from "@/lib/i18n/config";
+import { canWriteHere } from "@/lib/location";
 import { hashPhone } from "@/lib/phone";
 import { rateLimit } from "@/lib/rateLimit";
 import { createSession } from "@/lib/session";
@@ -26,6 +27,7 @@ export async function GET(request: NextRequest) {
   };
   const fail = (error: string) => go(`/${lang}/login?error=${error}`);
 
+  if (!(await canWriteHere())) return fail("place_closed");
   if (!telegramConfigured()) return fail("not_configured");
   // The attempt must have started in this browser, otherwise someone could
   // send a writer a link that signs them in to another person's account.

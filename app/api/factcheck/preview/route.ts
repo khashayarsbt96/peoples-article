@@ -7,6 +7,7 @@ import { checkAccount } from "@/lib/factcheck/pipeline";
 import type { FactCheckReport } from "@/lib/factcheck/types";
 import { getFactCheckAI } from "@/lib/factcheck/provider";
 import { jsonError, sameOrigin } from "@/lib/http";
+import { canWriteHere } from "@/lib/location";
 import { rateLimit } from "@/lib/rateLimit";
 import { getSession } from "@/lib/session";
 
@@ -25,7 +26,7 @@ import { getSession } from "@/lib/session";
 // A check takes one to three minutes with Claude.
 export const maxDuration = 300;
 
-const PreviewRequest = PolishRequest.pick({ text: true, approxPlace: true, eventDate: true }).extend({
+const PreviewRequest = PolishRequest.pick({ text: true, approxPlace: true, eventDate: true, placeConfirmed: true }).extend({
   accountId: z.string().uuid().nullable().optional(),
 });
 
@@ -36,6 +37,7 @@ const PER_SERVER_PER_DAY = 30;
 export async function POST(request: Request) {
   if (!env.demoMode) return jsonError("not_found", 404);
   if (!(await sameOrigin())) return jsonError("forbidden", 403);
+  if (!(await canWriteHere())) return jsonError("place_closed", 403);
   const contributorId = await getSession();
   if (!contributorId) return jsonError("unauthorized", 401);
 

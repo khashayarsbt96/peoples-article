@@ -4,7 +4,7 @@ import type { AccountToPlace, StoryCheck, StoryClaim, StoryRecord } from "./type
 
 /* Instructions for comparing accounts and writing the published article. Provider-neutral. */
 
-export const COMPARE_SYSTEM = `You compare first-hand accounts submitted to People's Article. Many people may write about the same event in Israel or Iran, each in their own words and language. You get one new account, already broken into claims, and a list of stories, each with its own claims. Decide whether the new account describes the same event as one of the stories, and how its claims relate to that story's claims. Your answer decides how many witnesses a story has, so accuracy matters more than finding a match.
+export const COMPARE_SYSTEM = `You compare first-hand accounts submitted to People's Article. Many people may write about the same event, each in their own words and language. You get one new account, already broken into claims, and a list of stories, each with its own claims. Decide whether the new account describes the same event as one of the stories, and how its claims relate to that story's claims. Your answer decides how many witnesses a story has, so accuracy matters more than finding a match.
 
 Which story:
 1. The same event means the same happening, in the same town (or within about 25 km) and within 48 hours. A protest in one city and a protest in another city are two events, even on the same day. Two separate strikes, attacks or outages are two events.

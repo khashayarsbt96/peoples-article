@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { PolishRequest } from "@/lib/accountInput";
 import { newNumbers } from "@/lib/factGuard";
 import { clientIp, jsonError, sameOrigin } from "@/lib/http";
+import { canWriteHere } from "@/lib/location";
 import { polishAccount } from "@/lib/polish";
 import { rateLimit } from "@/lib/rateLimit";
 import { getSession } from "@/lib/session";
 
 export async function POST(request: Request) {
   if (!(await sameOrigin())) return jsonError("forbidden", 403);
+  if (!(await canWriteHere())) return jsonError("place_closed", 403);
   const contributorId = await getSession();
   if (!contributorId) return jsonError("unauthorized", 401);
   if (!rateLimit(`polish:${contributorId}`, 20, 60 * 60_000)) return jsonError("rate_limited", 429);

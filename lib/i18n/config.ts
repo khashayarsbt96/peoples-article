@@ -32,6 +32,10 @@ export function negotiateLocale(acceptLanguage: string | null): Locale {
   return defaultLocale;
 }
 
-/** Pilot countries. ISO 3166-1 alpha-2. */
-export const pilotCountries = ["IL", "IR"] as const;
-export type PilotCountry = (typeof pilotCountries)[number];
+/** Countries the database and the stories know by name. ISO 3166-1 alpha-2. */
+export type PilotCountry = "IL" | "IR";
+/**
+ * Countries the pilot is open for now, which a writer can choose on the form.
+ * Iran was postponed on January 1, 2027: see "Where writers can be" in README.
+ */
+export const pilotCountries = ["IL"] as const satisfies readonly PilotCountry[];

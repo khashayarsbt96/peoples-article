@@ -279,6 +279,7 @@ describe("accounts from passkey writers", () => {
             country: "IL",
             approxPlace: null,
             eventDate: null,
+            placeConfirmed: true,
             text: "No buses at all in our street this morning.",
             approvedTitle: null,
             approvedText: "No buses at all in our street this morning.",

@@ -2,12 +2,13 @@
 
 A browser app where ordinary people write first-hand accounts of what is happening around them (war, protests, strikes, politics, the economy). An AI assistant turns each account into a clear article draft that the writer approves, and accounts about the same event are compared, checked against the news, and published as one story when enough people agree.
 
-**Pilot:** Israel and Iran. **Languages:** Hebrew, Persian (Farsi), English, with right-to-left layout.
+**Pilot:** Israel. Iran was postponed on January 1, 2027 (see [Where writers can be](#where-writers-can-be)). **Languages:** Hebrew, Persian (Farsi), English, with right-to-left layout.
 
 ## What works now (Phase 1, first milestone)
 
 - `/en`, `/fa`, `/he` with automatic language detection, a language switcher and full RTL support.
 - Phone sign-in through Telegram, which confirms the number for free (see [Sign-in](#sign-in)). SMS codes through Twilio Verify are optional. **The phone number is never stored**: only an HMAC-SHA256 hash keyed with a server-only pepper. Writers who don't want to share a number can use a passkey instead.
+- Sign-in and sending accounts are closed to people connecting from Iran and the other places where Claude may not be used. They see a short explanation and can still read everything. Every other writer confirms, for each account, that they are not in one of those places.
 - The writing screen: the writer types an account (optional country, rough place, date), the assistant (Claude) rewrites it in article style in the same language, lists anything unclear instead of guessing, and the writer edits and approves before it is saved. They can also keep their original text.
 - "Never add facts" is enforced twice: by the assistant's instructions, and by a deterministic check that flags any number in the draft that was not in the original.
 
@@ -87,11 +88,26 @@ With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the w
 
 Never set `DEMO_MODE` on the real site: anyone can sign in with any number.
 
+## Where writers can be
+
+Anthropic's [supported-regions policy](https://www.anthropic.com/legal/supported-regions) doesn't allow Claude to be used by people who are in a country missing from its list, and its support answered on January 1, 2027 that text written in Iran can't go to Claude, even through a server elsewhere. So:
+
+- **The check** ([lib/location.ts](lib/location.ts)). Vercel works out the country from the connection ([`x-vercel-ip-country`](https://vercel.com/docs/headers/request-headers#x-vercel-ip-country)). Every sign-in route and every route that takes a writer's text asks `canWriteHere()` before it reads the request, so nothing typed there reaches the AI or the database. If the country is missing, the answer is no. On your own computer, where nobody sets it, the answer is yes.
+- **The rule** is about where someone is now, not their nationality or phone number. An Iranian number works from anywhere that is open.
+- **Which places.** Everything missing from Anthropic's list on January 1, 2027: Iran, Afghanistan, Belarus, China with Hong Kong and Macao, Cuba, Kosovo, Myanmar, North Korea, Russia, Syria, Venezuela, Western Sahara, Yemen, and the regions of Ukraine that the policy names.
+- **The writer's word.** The country of a connection can be wrong, and a VPN hides the real one. So the form also asks each writer to confirm that they are not in one of these places, and the server refuses an account without it.
+- **What is kept:** nothing. The country is neither stored nor logged, and the confirmation isn't stored either: an account that exists passed both checks.
+- **Reading** stays open to everyone. We found nothing in Anthropic's or Vercel's terms that says otherwise (read January 1, 2027; the lawyer should confirm it).
+
+Anthropic hasn't confirmed in writing yet that this is enough.
+
+**Opening Iran later** needs an AI that may be used there, a host whose sites open there, and a lawyer's advice. Then: connect that AI for the draft ([lib/polish.ts](lib/polish.ts)) and the checks ([provider.ts](lib/factcheck/provider.ts)), remove `IR` from `CLOSED` in [lib/location.ts](lib/location.ts), add it to `pilotCountries` in [lib/i18n/config.ts](lib/i18n/config.ts), and change the texts (`home.pilot`, `write.place` and `PLACE_CLOSED` in [lib/i18n](lib/i18n)). The database already accepts Iran. Keep Claude away from those accounts for as long as its rules stay the same.
+
 ## Sign-in
 
 Writers choose one of two ways. Telegram shows that they have a real phone number, which is what makes counting people meaningful. A passkey tells us nothing about them, so stories from passkey writers need stronger proof.
 
-- **Telegram** ([lib/telegram.ts](lib/telegram.ts)), the main way: [Log in with Telegram](https://core.telegram.org/bots/telegram-login) gives us the number Telegram has already confirmed. It is free and works for Iranian and Israeli numbers. We ask for the number only. In BotFather, open the bot's *Login Widget* and register both `https://YOUR-SITE` and `https://YOUR-SITE/api/auth/telegram/callback`.
+- **Telegram** ([lib/telegram.ts](lib/telegram.ts)), the main way: [Log in with Telegram](https://core.telegram.org/bots/telegram-login) gives us the number Telegram has already confirmed. It is free and works for Israeli and Iranian numbers. We ask for the number only. In BotFather, open the bot's *Login Widget* and register both `https://YOUR-SITE` and `https://YOUR-SITE/api/auth/telegram/callback`.
 - **Passkeys** ([lib/passkeys.ts](lib/passkeys.ts)), without a number: see [Passkeys](#passkeys).
 - **SMS codes** ([lib/otp.ts](lib/otp.ts)), optional: Twilio Verify. [Twilio has blocked all messages to Iran since March 15, 2025](https://www.twilio.com/en-us/guidelines/ir/sms), so this cannot be the only way in. The SMS form is hidden until the three Twilio settings exist.
 
@@ -99,7 +115,7 @@ Telegram and SMS produce the same hash, so one number is one contributor however
 
 To add another way to confirm a number, write a module that ends with a confirmed `+`-number, then hash it and create the session as [the Telegram callback](app/api/auth/telegram/callback/route.ts) does, and add its button to [the sign-in page](app/[lang]/login/page.tsx).
 
-Telegram is blocked inside Iran, so writers there need a VPN to sign in. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
+Telegram is blocked inside Iran, so the site needs another main way to sign in there before it opens to Iran. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
 
 **What a sign-in leaves on the writer's phone** (seen on a real sign-in, January 1, 2027): a message in the official Telegram chat naming the site and the bot, with the browser, IP address and city, and a session called *Telegram Widgets* under Settings → Devices, which does not name the site. The sign-in page warns about both and says how to remove them.
 
@@ -148,6 +164,7 @@ Contributor safety is the top risk, so:
 - **No phone numbers in our database.** Telegram (or Twilio Verify) confirms the number; we keep only `HMAC(number, pepper)`. We deliberately do not use Supabase's built-in phone login, because it stores the number in plain text. (Twilio itself keeps verification logs; review its data retention settings.)
 - No names, emails or IP addresses are stored. IPs are used in memory for rate limiting only.
 - Row Level Security is on with no policies, so the public Supabase key can read nothing; only the server uses the secret (service role) key.
+- The country of a writer's connection is looked at to apply [the location rule](#where-writers-can-be), and never stored or logged.
 - Account text is never written to server logs, and errors from Telegram and Twilio are not logged because they can contain the number.
 - Only the account text, rough place and date are sent to the AI; never the phone number or contributor id.
 - Fact-check web searches are about the public event only; the instructions forbid putting the writer's personal details or a private person's name in a query.

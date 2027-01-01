@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { env } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
+import { canWriteHere } from "@/lib/location";
 import { getSession } from "@/lib/session";
+import PlaceClosed from "./_components/PlaceClosed";
 import PublishedStories from "./_components/PublishedStories";
 import WriteChat from "./_components/WriteChat";
 
@@ -15,8 +17,16 @@ export default async function Home({ params }: PageProps<"/[lang]">) {
   return (
     <>
       <section className="hero container">
-        <p className="hero-prompt">{t.write.botWelcome}</p>
-        <WriteChat lang={lang} t={t.write} demoNotice={t.demo.draftNotice} signedIn={signedIn} demoCheck={env.demoMode} checkT={t.check} />
+        {(await canWriteHere()) ? (
+          <>
+            <p className="hero-prompt">{t.write.botWelcome}</p>
+            <WriteChat lang={lang} t={t.write} demoNotice={t.demo.draftNotice} signedIn={signedIn} demoCheck={env.demoMode} checkT={t.check} />
+          </>
+        ) : (
+          <div className="narrow stack">
+            <PlaceClosed lang={lang} />
+          </div>
+        )}
       </section>
 
       <section className="published container" aria-labelledby="published-title">

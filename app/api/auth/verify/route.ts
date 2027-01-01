@@ -4,6 +4,7 @@ import { getStore } from "@/lib/db";
 import { requireSecret } from "@/lib/env";
 import { clientIp, jsonError, sameOrigin } from "@/lib/http";
 import { isLocale } from "@/lib/i18n/config";
+import { canWriteHere } from "@/lib/location";
 import { checkOtp } from "@/lib/otp";
 import { hashPhone, normalizePhone } from "@/lib/phone";
 import { rateLimit } from "@/lib/rateLimit";
@@ -17,6 +18,7 @@ const Body = z.object({
 
 export async function POST(request: Request) {
   if (!(await sameOrigin())) return jsonError("forbidden", 403);
+  if (!(await canWriteHere())) return jsonError("place_closed", 403);
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("invalid_code", 400);
 

@@ -6,6 +6,7 @@ import { getStore } from "@/lib/db";
 import { env } from "@/lib/env";
 import { clientIp, jsonError, sameOrigin } from "@/lib/http";
 import { isLocale } from "@/lib/i18n/config";
+import { canWriteHere } from "@/lib/location";
 import { checkNewPasskey, checkPasskey, PASSKEY_COOKIE, PASSKEY_COOKIE_PATH, readTicket } from "@/lib/passkeys";
 import { rateLimit } from "@/lib/rateLimit";
 import { createSession } from "@/lib/session";
@@ -28,6 +29,7 @@ const DAY_MS = 24 * 60 * 60_000;
 /** Second step: check what the device signed, then sign the writer in. */
 export async function POST(request: NextRequest) {
   if (!(await sameOrigin())) return jsonError("forbidden", 403);
+  if (!(await canWriteHere())) return jsonError("place_closed", 403);
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("passkey_failed", 400);
   const { mode, response } = parsed.data;
