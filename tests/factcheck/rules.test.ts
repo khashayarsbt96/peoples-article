@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agencyMentionedIn, canonicalOrigin, checkSources, outletForUrl } from "@/lib/factcheck/origins";
 import { allowedDomains } from "@/lib/factcheck/outlets";
 import { kindOf, linksIn, traceClaims } from "@/lib/factcheck/pipeline";
-import { effectiveWitnesses, storyStatus, type StoryAccount } from "@/lib/factcheck/status";
+import { effectiveWitnesses, statusFor, storyStatus, type StoryAccount } from "@/lib/factcheck/status";
 import type { Claim, Judgement } from "@/lib/factcheck/types";
 import { decideVerdicts, outsideCheck } from "@/lib/factcheck/verdicts";
 
@@ -168,6 +168,7 @@ describe("submission kind and tracing", () => {
       basis: "witnessed" as const,
       attributed_to: "ignored",
       is_statement: false,
+      reports_harm: false,
     }));
     const { claims } = traceClaims(proposed, "a word here");
     expect(claims).toHaveLength(25);
@@ -187,29 +188,37 @@ describe("story status", () => {
 
   it("verifies with 3 witnesses, 70% consistency and outside confirmation", () => {
     const accounts = [witness("a"), witness("b"), witness("c")];
-    expect(storyStatus({ accounts, consistency: 0.8, outside: "confirmed", needsEditor: false }).status).toBe("verified");
-    expect(storyStatus({ accounts, consistency: 0.8, outside: "no_coverage", needsEditor: false }).status).toBe("gathering");
+    expect(storyStatus({ accounts, consistency: 0.8, outside: "confirmed", harmUnconfirmed: false }).status).toBe("verified");
+    expect(storyStatus({ accounts, consistency: 0.8, outside: "no_coverage", harmUnconfirmed: false }).status).toBe("gathering");
   });
 
   it("publishes as witness-corroborated with twice the witnesses and no outside confirmation", () => {
     const accounts = ["a", "b", "c", "d", "e", "f"].map((id) => witness(id));
-    expect(storyStatus({ accounts, consistency: 0.75, outside: "no_coverage", needsEditor: false }).status).toBe("witness_corroborated");
+    expect(storyStatus({ accounts, consistency: 0.75, outside: "no_coverage", harmUnconfirmed: false }).status).toBe("witness_corroborated");
   });
 
   it("holds for review on contradiction, low consistency, spikes, or sensitive content", () => {
     const accounts = [witness("a"), witness("b"), witness("c")];
-    expect(storyStatus({ accounts, consistency: 0.9, outside: "contradicted", needsEditor: false }).reasons).toEqual(["outside_contradicted"]);
-    expect(storyStatus({ accounts, consistency: 0.4, outside: "confirmed", needsEditor: false }).reasons).toEqual(["low_consistency"]);
-    expect(storyStatus({ accounts, consistency: 0.9, outside: "confirmed", needsEditor: false, spike: true }).status).toBe("held_for_review");
-    expect(storyStatus({ accounts, consistency: 0.9, outside: "confirmed", needsEditor: true })).toMatchObject({
+    expect(storyStatus({ accounts, consistency: 0.9, outside: "contradicted", harmUnconfirmed: false }).reasons).toEqual(["outside_contradicted"]);
+    expect(storyStatus({ accounts, consistency: 0.4, outside: "confirmed", harmUnconfirmed: false }).reasons).toEqual(["low_consistency"]);
+    expect(storyStatus({ accounts, consistency: 0.9, outside: "confirmed", harmUnconfirmed: false, spike: true }).status).toBe("held_for_review");
+    expect(storyStatus({ accounts, consistency: 0.9, outside: "confirmed", harmUnconfirmed: true })).toMatchObject({
       status: "held_for_review",
-      reasons: ["needs_editor_before_publishing"],
+      reasons: ["harm_needs_news"],
     });
+  });
+
+  it("needs 30 people and the news when it leans on passkey writers", () => {
+    const withPasskeys = (peopleWithPasskeys: number, outside: "confirmed" | "no_coverage") =>
+      statusFor(6, { consistency: 1, outside, harmUnconfirmed: false, peopleWithPasskeys });
+    expect(withPasskeys(30, "confirmed").status).toBe("verified");
+    expect(withPasskeys(29, "confirmed")).toMatchObject({ status: "gathering", reasons: ["not_enough_witnesses"] });
+    expect(withPasskeys(500, "no_coverage")).toMatchObject({ status: "gathering", reasons: ["passkeys_need_news"] });
   });
 
   it("raises the witness threshold for large events but never lowers it below 3", () => {
     const accounts = [witness("a"), witness("b"), witness("c")];
-    expect(storyStatus({ accounts, consistency: 0.9, outside: "confirmed", needsEditor: false, witnessThreshold: 10 }).status).toBe("gathering");
-    expect(storyStatus({ accounts: accounts.slice(0, 2), consistency: 0.9, outside: "confirmed", needsEditor: false, witnessThreshold: 1 }).status).toBe("gathering");
+    expect(storyStatus({ accounts, consistency: 0.9, outside: "confirmed", harmUnconfirmed: false, witnessThreshold: 10 }).status).toBe("gathering");
+    expect(storyStatus({ accounts: accounts.slice(0, 2), consistency: 0.9, outside: "confirmed", harmUnconfirmed: false, witnessThreshold: 1 }).status).toBe("gathering");
   });
 });

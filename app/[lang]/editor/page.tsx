@@ -5,8 +5,9 @@ import { isEditor } from "@/lib/editors";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
 import { getSession } from "@/lib/session";
+import { canListFalse } from "@/lib/stories/falseReport";
 
-/** Editors only: the stories with their scores, and the accounts behind them. */
+/** The owner only: the stories with their scores, and the accounts behind them. */
 export default async function EditorPage({ params }: PageProps<"/[lang]/editor">) {
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
@@ -16,9 +17,9 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/editor">
   const dict = getDictionary(lang);
   const t = dict.editor;
   const [stories, accounts] = await Promise.all([getStoryStore().listForEditor(100), getStore().listForEditor(100)]);
-  // Stories waiting for a person come first.
-  const needsPerson = (s: (typeof stories)[number]) => s.status === "held_for_review" || (s.publishedAt !== null && s.reasons.length > 0);
-  stories.sort((a, b) => Number(needsPerson(b)) - Number(needsPerson(a)));
+  // What readers can see comes first, and of that, stories where something changed since.
+  const rank = (s: (typeof stories)[number]) => (s.publishedAt !== null ? 2 + Number(s.reasons.length > 0) : Number(canListFalse(s)));
+  stories.sort((a, b) => rank(b) - rank(a));
   const date = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
   const num = new Intl.NumberFormat(lang);
   const percent = new Intl.NumberFormat(lang, { style: "percent" });
@@ -63,7 +64,7 @@ export default async function EditorPage({ params }: PageProps<"/[lang]/editor">
                   <td>
                     <span className={`chip status-${s.status}`}>{dict.check.statuses[s.status]}</span>{" "}
                     {s.publishedAt && <span className="small">{t.stories.live}</span>}
-                    {s.check?.falseReport?.listedAt && <span className="small">{t.stories.onFalsePage}</span>}
+                    {canListFalse(s) && <span className="small">{t.stories.onFalsePage}</span>}
                   </td>
                 </tr>
               ))}

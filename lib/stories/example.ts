@@ -43,12 +43,13 @@ interface Example {
   /** Missing while too few people agree for a news check. */
   checked?: {
     at: string;
-    source: { url: string; title: string };
-    /** Claims the made-up outlet confirms, and those it contradicts with what it says instead. The others it doesn't mention. */
+    /** One per made-up outlet. They all say the same. */
+    sources: { outlet: string; url: string; title: string }[];
+    /** Claims the made-up outlets confirm, and those they contradict with what they say instead. The others they don't mention. */
     confirms: string[];
     contradicts?: Record<string, string>;
     article?: Pick<Article, "headline" | "summary" | "body">;
-    /** The text an editor put on the Fake news page. */
+    /** The text on the Fake news page. */
     falseReport?: Pick<FalseReport, "claim" | "fact">;
   };
 }
@@ -228,7 +229,7 @@ const BUS_STRIKE: Example = {
   ],
   checked: {
     at: "20:40",
-    source: { url: "https://example.com/sampleton-bus-strike", title: "Made-up report: Sampleton bus drivers stop work" },
+    sources: [{ outlet: "Example News", url: "https://example.com/sampleton-bus-strike", title: "Made-up report: Sampleton bus drivers stop work" }],
     confirms: ["C1", "C2", "C5"],
     article: {
       headline: {
@@ -258,7 +259,7 @@ const MARKET_FIRE: Example = {
   summary: "A fire broke out in the covered market in Sampleton on 16 December 2026 and a shopkeeper was hurt.",
   claims: [
     { id: "C1", role: "core", text: "A fire broke out in the covered market in Sampleton on 16 December 2026." },
-    { id: "C2", role: "core", text: "One shopkeeper was hurt." },
+    { id: "C2", role: "core", text: "One shopkeeper was hurt.", harm: true },
     { id: "C3", role: "detail", text: "Firefighters put the fire out within an hour." },
   ],
   versions: { C3: ["Firefighters put the fire out in about 40 minutes."] },
@@ -336,7 +337,7 @@ const MARKET_FIRE: Example = {
   ],
   checked: {
     at: "14:00",
-    source: { url: "https://example.com/sampleton-market-fire", title: "Made-up report: fire in Sampleton market" },
+    sources: [{ outlet: "Example News", url: "https://example.com/sampleton-market-fire", title: "Made-up report: fire in Sampleton market" }],
     confirms: ["C1", "C2"],
     article: {
       headline: {
@@ -454,7 +455,11 @@ const LIBRARY_CLOSED: Example = {
   ],
   checked: {
     at: "18:00",
-    source: { url: "https://example.com/sampleton-library-pipe", title: "Made-up report: burst pipe closes Sampleton library for a day" },
+    sources: [
+      { outlet: "Example News", url: "https://example.com/sampleton-library-pipe", title: "Made-up report: burst pipe closes Sampleton library for a day" },
+      { outlet: "Example Times", url: "https://example.org/sampleton-library-reopens", title: "Made-up report: Sampleton library opens again tomorrow" },
+      { outlet: "Example Radio", url: "https://example.net/library-pipe", title: "Made-up report: water damage at Sampleton library" },
+    ],
     confirms: ["C2"],
     contradicts: { C1: "The library closed for one day because of a burst pipe and opens again on 20 December 2026." },
     falseReport: {
@@ -464,9 +469,9 @@ const LIBRARY_CLOSED: Example = {
         he: "הספרייה הציבורית בעיר לדוגמה נסגרה לתמיד ב-19 בדצמבר.",
       },
       fact: {
-        en: "Example News reports that the library closed for one day because of a burst pipe, and that it opens again on 20 December. Staff moved books out to keep them dry.",
-        fa: "«خبر نمونه» گزارش می‌دهد که کتابخانه به خاطر ترکیدن لوله فقط یک روز تعطیل شد و ۲۰ دسامبر دوباره باز می‌شود. کارمندان کتاب‌ها را بیرون بردند تا خیس نشوند.",
-        he: "לפי ״חדשות לדוגמה״, הספרייה נסגרה ליום אחד בגלל צינור שהתפוצץ, והיא נפתחת שוב ב-20 בדצמבר. העובדים הוציאו ספרים כדי שלא יירטבו.",
+        en: "Example News, Example Times and Example Radio report that the library closed for one day because of a burst pipe, and that it opens again on 20 December. Staff moved books out to keep them dry.",
+        fa: "«خبر نمونه»، «روزنامه‌ی نمونه» و «رادیو نمونه» گزارش می‌دهند که کتابخانه به خاطر ترکیدن لوله فقط یک روز تعطیل شد و ۲۰ دسامبر دوباره باز می‌شود. کارمندان کتاب‌ها را بیرون بردند تا خیس نشوند.",
+        he: "לפי ״חדשות לדוגמה״, ״עיתון לדוגמה״ ו״רדיו לדוגמה״, הספרייה נסגרה ליום אחד בגלל צינור שהתפוצץ, והיא נפתחת שוב ב-20 בדצמבר. העובדים הוציאו ספרים כדי שלא יירטבו.",
       },
     },
   },
@@ -607,6 +612,7 @@ export function addExamples(memory: MemoryStore): void {
       return {
         accountId: id,
         contributorId: personId(who),
+        phoneConfirmed: true,
         contributorSince: moment("2026-12-01", "09:00"),
         savedAt: createdAt,
         kind: "first_hand",
@@ -639,15 +645,19 @@ export function addExamples(memory: MemoryStore): void {
       checksRun: CHECK_RULES.maxPerStory,
       checkStartedAt: null,
       article: null,
-      editorDecision: null,
+      takenDown: false,
       publishedAt: null,
       log: [],
     };
 
     if (example.checked) {
-      const { at, source, confirms, contradicts = {}, article, falseReport } = example.checked;
+      const { at, sources, confirms, contradicts = {}, article, falseReport } = example.checked;
       const checkedAt = moment(example.day, at);
-      const found: CheckedSource = { ...source, id: "S1", publishedAt: example.day, quotes: [], outlet: "Example News", tier: "regional", origin: "Example News" };
+      const found = sources.map(
+        (s, i): CheckedSource => ({ ...s, id: `S${i + 1}`, publishedAt: example.day, quotes: [], tier: "regional", origin: s.outlet }),
+      );
+      const ids = found.map((s) => s.id);
+      const outlets = found.map((s) => s.origin);
       const checkClaims = toCheckClaims(sharedClaims(claims, evaluation, MAX_POINTS));
       const verdicts = checkClaims.map((c): ClaimVerdict => {
         const yes = confirms.includes(c.id);
@@ -658,10 +668,10 @@ export function addExamples(memory: MemoryStore): void {
           result,
           proposed: result,
           adjustedBecause: null,
-          supportingSourceIds: yes ? [found.id] : [],
-          contradictingSourceIds: correction ? [found.id] : [],
-          supportingOrigins: yes ? [found.origin] : [],
-          contradictingOrigins: correction ? [found.origin] : [],
+          supportingSourceIds: yes ? ids : [],
+          contradictingSourceIds: correction ? ids : [],
+          supportingOrigins: yes ? outlets : [],
+          contradictingOrigins: correction ? outlets : [],
           explanation: yes
             ? "The made-up example outlet reports the same."
             : correction
@@ -671,18 +681,15 @@ export function addExamples(memory: MemoryStore): void {
         };
       });
       const outside = outsideCheck(checkClaims, verdicts);
-      story.check = { checkedAt, provider: PROVIDER, claims: checkClaims, sources: [found], verdicts, outside, searches: 0 };
+      story.check = { checkedAt, provider: PROVIDER, claims: checkClaims, sources: found, verdicts, outside, searches: 0 };
       story.checkState = "done";
       story.checkStartedAt = checkedAt;
-      if (article) story.article = { ...article, writtenAt: checkedAt, outside: outside.result, problems: [] };
-      if (falseReport) {
-        story.check.falseReport = { ...falseReport, writtenAt: checkedAt, problems: [], listedAt: checkedAt };
-        story.editorDecision = "reject"; // listing a claim as false keeps its story off the site
-      }
+      if (article) story.article = { ...article, writtenAt: checkedAt, outside: outside.result, problems: [], tries: 1 };
+      if (falseReport) story.check.falseReport = { ...falseReport, writtenAt: checkedAt, problems: [], listedAt: checkedAt };
       story.updatedAt = checkedAt;
     }
 
-    const decision = decide(story, evaluation);
+    const decision = decide(story, evaluation, Date.parse(story.updatedAt));
     story.status = decision.status;
     story.reasons = decision.reasons;
     if (decision.publish) {

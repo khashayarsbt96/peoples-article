@@ -4,8 +4,9 @@ import { locales } from "@/lib/i18n/config";
 import { newNumbers } from "@/lib/factGuard";
 import { addExamples, isExample } from "@/lib/stories/example";
 import { articleFacts, falseReportFacts } from "@/lib/stories/prompts";
+import { falseClaims } from "@/lib/stories/falseReport";
 import { publicFalseReport, publicStory, publicTopics } from "@/lib/stories/public";
-import { advanceStory } from "@/lib/stories/run";
+import { advanceStory, takingDown } from "@/lib/stories/run";
 
 const seeded = async () => {
   const memory = new MemoryStore();
@@ -23,9 +24,11 @@ describe("example stories on the demo link", () => {
     expect(strike.evaluation!.tallies.find((t) => t.claimId === "C6")).toMatchObject({ shared: true, disputed: true });
     expect(strike.evaluation!.tallies.find((t) => t.claimId === "C7")).toMatchObject({ shared: false });
 
-    expect(fire).toMatchObject({ status: "held_for_review", reasons: ["needs_editor_before_publishing"], publishedAt: null });
+    // Someone was hurt, and the made-up news confirms it.
+    expect(fire).toMatchObject({ status: "verified", reasons: [], evaluation: { harm: true } });
+    expect(fire.publishedAt).not.toBeNull();
     expect(outage).toMatchObject({ status: "gathering", publishedAt: null, evaluation: { people: 3, copies: 1 } });
-    expect((await memory.stories.listPublished(10)).map((s) => s.id)).toEqual([strike.id]);
+    expect((await memory.stories.listPublished(10)).map((s) => s.id)).toEqual([fire.id, strike.id]);
 
     // The normal job agrees with what was seeded.
     for (const story of [strike, fire, outage]) {
@@ -34,11 +37,17 @@ describe("example stories on the demo link", () => {
     }
   });
 
-  it("lets a demo visitor publish the held story, without an AI", async () => {
+  it("lets a demo visitor take a story down and hand it back to the rules, without an AI", async () => {
     const { memory, fire } = await seeded();
-    await memory.stories.updateStory(fire.id, { editorDecision: "publish" });
-    await advanceStory(fire.id, memory.stories, null, { maxChecksPerDay: 10 });
-    expect(await memory.stories.getStory(fire.id)).toMatchObject({ status: "verified", publishedAt: expect.any(String) });
+    const settle = () => advanceStory(fire.id, memory.stories, null, { maxChecksPerDay: 0 });
+    await memory.stories.updateStory(fire.id, { ...takingDown(fire, "2026-12-17T08:00:00Z"), takenDown: true, status: "not_published" });
+    await settle();
+    expect(publicStory((await memory.stories.getStory(fire.id))!, "en")).toBeNull();
+    await memory.stories.updateStory(fire.id, { takenDown: false, status: "gathering" });
+    await settle();
+    const back = (await memory.stories.getStory(fire.id))!;
+    expect(back.status).toBe("verified");
+    expect(publicStory(back, "en")?.log.map((l) => l.kind)).toEqual(["published", "taken_down", "published"]);
   });
 
   it("holds the hand-written articles to the same number check as the AI's", async () => {
@@ -62,19 +71,19 @@ describe("On review and Fake news on the demo link", () => {
 
   it("lists the false claim in every language, with only numbers from the claim and the news", async () => {
     const { memory, library } = await seeded();
-    expect(library).toMatchObject({ status: "not_published", publishedAt: null, check: { outside: { result: "contradicted" } } });
+    expect(library).toMatchObject({ status: "held_for_review", publishedAt: null, check: { outside: { result: "contradicted" } } });
     expect((await memory.stories.listFalse(10)).map((s) => s.id)).toEqual([library.id]);
     for (const l of locales) {
       const shown = publicFalseReport(library, l)!;
-      expect(shown).toMatchObject({ example: true, sources: [{ outlet: "Example News" }] });
-      expect(newNumbers(falseReportFacts(library, library.check!), `${shown.claim} ${shown.fact}`)).toEqual([]);
+      expect(shown).toMatchObject({ example: true, sources: [{ outlet: "Example News" }, { outlet: "Example Times" }, { outlet: "Example Radio" }] });
+      expect(newNumbers(falseReportFacts(library, library.check!, falseClaims(library.check!)), `${shown.claim} ${shown.fact}`)).toEqual([]);
     }
   });
 });
 
 describe("what readers get", () => {
   it("carries the article and sources, and nothing about the writers", async () => {
-    const { memory, strike, fire } = await seeded();
+    const { memory, strike, outage } = await seeded();
     const shown = publicStory(strike, "en")!;
     expect(isExample(strike.id) && shown.example).toBe(true);
     expect(shown).toMatchObject({ people: 16, outside: "confirmed", sources: [{ outlet: "Example News" }] });
@@ -85,6 +94,6 @@ describe("what readers get", () => {
       expect(text).not.toContain(m.text);
     }
     // Not published: nothing to show, not even that it exists.
-    expect(publicStory(fire, "en")).toBeNull();
+    expect(publicStory(outage, "en")).toBeNull();
   });
 });

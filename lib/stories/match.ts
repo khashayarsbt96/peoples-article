@@ -15,6 +15,8 @@ export const MATCH_RULES = {
   /** Stories the AI compares one account with. */
   maxCandidates: 12,
   maxStoryClaims: 60,
+  /** Passkey writers can fill only this much of a story's claim list, so they can't crowd others out. */
+  maxClaimsFromPasskeys: 30,
   maxVersions: 12,
 };
 
@@ -30,6 +32,7 @@ function plausibleDay(day: string | null, savedOn: string): string | null {
 /** What a saved, read account brings to the comparison. Null if it has nothing first-hand to compare. */
 export function toPlace(input: {
   accountId: string;
+  phoneConfirmed: boolean;
   report: FactCheckReport;
   writerDate: string | null;
   savedOn: string;
@@ -40,6 +43,7 @@ export function toPlace(input: {
   if (claims.length === 0) return null;
   return {
     accountId: input.accountId,
+    phoneConfirmed: input.phoneConfirmed,
     event: report.event,
     eventDate: plausibleDay(input.writerDate, savedOn) ?? plausibleDay(report.event.date, savedOn) ?? savedOn,
     summary: report.eventSummary,
@@ -69,6 +73,8 @@ export interface Placement {
   storyId: string | null;
   claims: StoryClaim[];
   stances: Stances;
+  /** Only passkey writers described the story until now, so it takes this account's place, day and summary. */
+  takesOver: boolean;
 }
 
 /** Compare an account with the candidate stories and work out where it goes. */
@@ -95,9 +101,18 @@ const RANK = { differs: 0, supports: 1, contradicts: 2 } as const;
 /**
  * Turn the AI's links into the story's new claim list and the account's
  * stances. Links to claims that do not exist are treated as new claims.
+ *
+ * The article uses the wording kept here. So a claim that a passkey writer
+ * worded first takes the words of the first writer with a confirmed number who
+ * backs it, and passkey writers' versions are kept apart.
  */
 export function applyMatch(account: AccountToPlace, story: StoryRecord | null, links: Match["links"]): Placement {
-  const claims = (story?.claims ?? []).map((c) => ({ ...c, versions: [...c.versions] }));
+  const claims = (story?.claims ?? []).map((c) => ({
+    ...c,
+    versions: [...c.versions],
+    ...(c.passkeyVersions && { passkeyVersions: [...c.passkeyVersions] }),
+  }));
+  const maxClaims = account.phoneConfirmed ? MATCH_RULES.maxStoryClaims : MATCH_RULES.maxClaimsFromPasskeys;
   const stances: Stances = {};
   let lastId = Math.max(0, ...claims.map((c) => Number(c.id.slice(1))));
 
@@ -108,17 +123,35 @@ export function applyMatch(account: AccountToPlace, story: StoryRecord | null, l
       // Two of the account's claims on one point: the stronger statement stands.
       const before = stances[target.id];
       if (!before || RANK[link.stance] > RANK[before]) stances[target.id] = link.stance;
-      const known = target.text === claim.text || target.versions.includes(claim.text);
-      if (link.stance !== "supports" && !known && target.versions.length < MATCH_RULES.maxVersions) {
-        target.versions.push(claim.text);
+      // Wording that adds a death or injury to a claim without one stays out:
+      // the news check of this claim would not cover it.
+      if (claim.harm && !target.harm) return;
+      if (account.phoneConfirmed && target.fromPasskey && link.stance !== "contradicts") {
+        target.passkeyVersions = [target.text, ...(target.passkeyVersions ?? [])].slice(0, MATCH_RULES.maxVersions);
+        target.text = claim.text;
+        target.role = claim.role;
+        delete target.fromPasskey;
+        if (!claim.harm) delete target.harm;
+        return;
       }
+      const versions = account.phoneConfirmed ? target.versions : (target.passkeyVersions ??= []);
+      const known = target.text === claim.text || versions.includes(claim.text);
+      if (link.stance !== "supports" && !known && versions.length < MATCH_RULES.maxVersions) versions.push(claim.text);
       return;
     }
-    if (claims.length >= MATCH_RULES.maxStoryClaims) return;
+    if (claims.length >= maxClaims) return;
     lastId += 1;
-    claims.push({ id: `C${lastId}`, role: claim.role, text: claim.text, versions: [] });
+    claims.push({
+      id: `C${lastId}`,
+      role: claim.role,
+      text: claim.text,
+      versions: [],
+      ...(claim.harm && { harm: true }),
+      ...(!account.phoneConfirmed && { fromPasskey: true }),
+    });
     stances[`C${lastId}`] = "supports";
   });
 
-  return { storyId: story?.id ?? null, claims, stances };
+  const takesOver = account.phoneConfirmed && story !== null && story.claims.every((c) => c.fromPasskey);
+  return { storyId: story?.id ?? null, claims, stances, takesOver };
 }

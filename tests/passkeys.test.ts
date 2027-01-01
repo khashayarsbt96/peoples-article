@@ -224,7 +224,7 @@ describe("what it refuses", () => {
 });
 
 describe("accounts from passkey writers", () => {
-  it("are marked for editors, and wait outside the stories for now", async () => {
+  it("are marked for the owner, and for the rules that count people", async () => {
     await create(new Phone());
     const withPasskey = signedInAs()!;
     const withPhone = await site.store.upsertContributor("a".repeat(64));
@@ -259,8 +259,8 @@ describe("accounts from passkey writers", () => {
     expect((await site.store.getForEditor(ids[0]))?.phoneConfirmed).toBe(false);
 
     const stories = site.store.stories;
-    expect((await stories.nextToPlace(new Set()))?.accountId).toBe(ids[1]);
-    expect(await stories.nextToPlace(new Set([ids[1]]))).toBeNull();
+    expect(await stories.nextToPlace(new Set())).toMatchObject({ accountId: ids[0], phoneConfirmed: false });
+    expect(await stories.nextToPlace(new Set([ids[0]]))).toMatchObject({ accountId: ids[1], phoneConfirmed: true });
   });
 
   it("share one daily limit for what the AI reads right away", async () => {

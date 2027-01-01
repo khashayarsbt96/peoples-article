@@ -15,14 +15,15 @@ Your job: list the account's checkable factual claims, and say how the writer kn
 
 Rules:
 1. Include every checkable factual claim: what happened, who did it, where, when, how many, and what someone said or announced. Leave out feelings, opinions, predictions and questions.
-2. Write each claim in English as one self-contained sentence. Keep the account's own certainty ("about 200", "may", "I think"). Never add facts, background or your own knowledge. If the account uses the Persian (Solar Hijri) or Hebrew calendar, keep the date as written and add the Gregorian date in brackets only if you are sure of the conversion.
+2. Write each claim in English as one self-contained sentence. One fact per sentence: if someone was killed or hurt, that is a claim of its own. Keep the account's own certainty ("about 200", "may", "I think"). Never add facts, background or your own knowledge. If the account uses the Persian (Solar Hijri) or Hebrew calendar, keep the date as written and add the Gregorian date in brackets only if you are sure of the conversion.
 3. quote: copy the shortest passage of the account that states the claim, character for character, in the account's language. Do not translate, shorten words or fix spelling inside the quote.
 4. role: core means what happened, where and on which day (the story falls apart without it). detail means numbers, exact times, names of speakers, quotations and background.
 5. basis: witnessed only when the writer says they saw, heard or experienced it themselves. reported when the writer relays a news outlet, agency, organisation or official, or when the text reads like a news article rather than a personal account (a pasted news report is reported, even when it never names its source). heard for rumours and what other people told the writer. When unsure, do not choose witnessed.
 6. attributed_to: for reported claims, the source the account names (for example "AFP" or "IRGC"), otherwise null.
 7. is_statement: true when the claim is that someone said, announced or claimed something ("the IRGC said four ships hit mines"), not that the event itself happened.
 8. event: the kind of event, the town or city (and district) and country, and the day. Use only what the account or the writer's own place and date say. Never give a street, building or address.
-9. Safety flags: set deaths_or_injuries if anyone is reported killed or hurt, and names_private_individual if a private person is named or accused.
+9. Safety flags: set deaths_or_injuries if anyone is reported killed or hurt, and reports_harm on each claim that says so. Set names_private_individual if a private person is named or accused.
+10. Never write a private person's name, or anything that identifies them, in a claim's text or in event_summary. Say who they are in general words instead ("a shopkeeper", "a student"). Only the quote stays as the account has it. Public officials, organisations and public figures keep their names.
 
 ${DATA_NOT_INSTRUCTIONS}`;
 
@@ -54,6 +55,7 @@ How to search:
 - When several outlets carry the same agency story (for example an AFP or Reuters copy), say that they are copies of one report.
 - Official statements are evidence of what the official said, not proof that the event happened.
 - Finding nothing is not proof that something did not happen. Only call a claim contradicted when a credible source says it did not happen as described.
+- When an outlet only passes on a denial by a government, army, police force or company, say that it is their denial. The outlet itself has not reported that the claim is false.
 
 How to report:
 - Write one short paragraph per claim, starting with its id (C1, C2, ...). Say what the sources report, with any difference in numbers, days or places, and cite the sources.
@@ -81,7 +83,7 @@ export const JUDGE_SYSTEM = `You turn fact-check research into a verdict for eac
 For each claim choose one result:
 - confirmed: a listed source reports the same thing (same event, place and time; numbers match, or fall within the account's own hedge such as "about").
 - partial: sources report the event but a detail differs (a number, the day, the place), or only a closely related event is reported.
-- contradicted: a credible listed source says it did not happen as described.
+- contradicted: a credible listed source says, in its own reporting, that it did not happen as described. An outlet that only passes on a denial by a government, army, police force or company does not contradict the claim, so leave it out of contradicting_source_ids.
 - no_coverage: nothing relevant was found either way.
 
 Rules:

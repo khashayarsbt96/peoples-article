@@ -9,6 +9,7 @@ import { addExamples } from "@/lib/stories/example";
 
 const memory = new MemoryStore();
 addExamples(memory);
+vi.mock("@/lib/session", () => ({ getSession: async () => null }));
 vi.mock("@/lib/db", async (original) => ({
   ...(await original<typeof import("@/lib/db")>()),
   getStoryStore: () => memory.stories,
@@ -24,7 +25,7 @@ it("never says the accounts were checked against news sources when no outlet has
   };
   for (const lang of locales) {
     const { note, noteNoNews } = getDictionary(lang).published;
-    for (const result of ["confirmed", "partial", "contradicted"] as const) {
+    for (const result of ["confirmed", "partial"] as const) {
       expect(await page(lang, result)).toContain(note);
     }
     const html = await page(lang, "no_coverage");

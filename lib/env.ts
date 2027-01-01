@@ -47,7 +47,7 @@ export const env = {
   cronSecret: read("CRON_SECRET"),
 
   /**
-   * Contributor ids allowed to open the editor screens, separated by commas.
+   * Contributor ids allowed to open the Manage page and take stories down, separated by commas.
    * Each person finds their own id at the bottom of their "Your accounts" page.
    */
   editorIds: (read("EDITOR_IDS") ?? "")

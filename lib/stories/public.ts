@@ -2,8 +2,7 @@ import { countsFor } from "../factcheck/verdicts";
 import type { Locale } from "../i18n/config";
 import type { EventType, VerdictResult } from "../factcheck/types";
 import { isExample } from "./example";
-import { canListFalse } from "./falseReport";
-import { contradictedClaims } from "./prompts";
+import { canListFalse, falseClaims } from "./falseReport";
 import { outsideOf, type StoryCheck, type StoryLogEntry, type StoryRecord } from "./types";
 
 /*
@@ -45,7 +44,9 @@ export interface PublicStory {
 }
 
 export function publicStory(story: StoryRecord, lang: Locale): PublicStory | null {
-  if (!story.publishedAt || !story.article) return null;
+  // The news contradicting it takes a story down. This hides it at once, in the
+  // minutes before the job that does so gets there.
+  if (!story.publishedAt || !story.article || outsideOf(story) === "contradicted") return null;
   const used = new Set(story.check?.verdicts.flatMap((v) => [...v.supportingSourceIds, ...v.contradictingSourceIds]));
   return {
     id: story.id,
@@ -96,16 +97,17 @@ function weekOf(day: string): Pick<PublicTopic, "weekStart" | "weekEnd"> {
 }
 
 /**
- * The topics to list, newest week first. Stories that wait for an editor are
- * left out, and so is any story where someone was hurt or a private person is
- * named, even while it is still gathering accounts.
+ * The topics to list, newest week first. Stories that were held back are left
+ * out, and so is any story where someone was hurt or a private person is named,
+ * even while it is still gathering accounts. Only people with a confirmed phone
+ * number count here, so nobody can fill the page with made-up topics.
  */
 export function publicTopics(stories: StoryRecord[]): PublicTopic[] {
   const topics = new Map<string, PublicTopic>();
   for (const s of stories) {
-    // An editor's decision ends the review, even if the article is still being written.
-    if (s.status !== "gathering" || s.publishedAt || s.editorDecision) continue;
-    if (!s.evaluation || s.evaluation.people < TOPIC_MIN_PEOPLE || s.evaluation.needsEditor) continue;
+    const e = s.evaluation;
+    if (s.status !== "gathering" || s.publishedAt || s.takenDown) continue;
+    if (!e || e.confirmedPeople < TOPIC_MIN_PEOPLE || e.harm || e.namesPrivatePerson) continue;
     const topic: PublicTopic = { eventType: s.eventType, country: s.country, ...weekOf(s.eventDate), example: isExample(s.id) };
     topics.set(Object.values(topic).join("|"), topic);
   }
@@ -115,7 +117,7 @@ export function publicTopics(stories: StoryRecord[]): PublicTopic[] {
   );
 }
 
-// --- Fake news: claims the news contradicts, confirmed by an editor ---
+// --- Fake news: claims that several news outlets contradict ---
 
 export interface PublicFalseReport {
   id: string;
@@ -131,7 +133,7 @@ export function publicFalseReport(story: StoryRecord, lang: Locale): PublicFalse
   const { check } = story;
   const report = check?.falseReport;
   if (!check || !report?.listedAt || story.publishedAt || !canListFalse(story)) return null;
-  const claims = new Map(contradictedClaims(check).map((c) => [c.id, c]));
+  const claims = new Map(falseClaims(check).map((c) => [c.id, c]));
   const byId = new Map(check.sources.map((s) => [s.id, s]));
   const against = check.verdicts.flatMap((v) => {
     const claim = claims.get(v.claimId);

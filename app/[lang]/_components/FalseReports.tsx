@@ -1,14 +1,18 @@
+import Link from "next/link";
 import { getStoryStore } from "@/lib/db";
+import { isEditor } from "@/lib/editors";
 import { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n/config";
+import { getSession } from "@/lib/session";
 import { publicFalseReport } from "@/lib/stories/public";
 import { fill } from "../FactCheckView";
 
-/** Claims that news outlets contradict and an editor confirmed as false, each with what the outlets say. */
+/** Claims that several news outlets contradict, each with what the outlets say. */
 export default async function FalseReports({ lang, limit }: { lang: Locale; limit: number }) {
   const dict = getDictionary(lang);
   const t = dict.falseReports;
   const reports = (await getStoryStore().listFalse(limit)).flatMap((s) => publicFalseReport(s, lang) ?? []);
+  const owner = isEditor(await getSession());
   const day = new Intl.DateTimeFormat(lang, { dateStyle: "long" });
 
   return (
@@ -44,6 +48,11 @@ export default async function FalseReports({ lang, limit }: { lang: Locale; limi
                 {fill(t.checkedOn, { date: day.format(new Date(r.checkedAt)) })}
               </p>
               <p className="story-note">{t.note}</p>
+              {owner && (
+                <p className="small">
+                  <Link href={`/${lang}/editor/stories/${r.id}`}>{dict.editor.stories.manage}</Link>
+                </p>
+              )}
             </li>
           ))}
         </ul>

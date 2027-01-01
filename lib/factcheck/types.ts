@@ -80,6 +80,7 @@ export const ExtractionSchema = z.object({
       is_statement: z
         .boolean()
         .describe("True when the claim is that someone said, announced or claimed something, rather than that the event itself happened."),
+      reports_harm: z.boolean().describe("True when this claim says that someone was killed or hurt."),
     }),
   ),
   safety: z.object({
@@ -99,6 +100,8 @@ export interface Claim {
   basis: ClaimBasis;
   attributedTo: string | null;
   isStatement: boolean;
+  /** It says that someone was killed or hurt. Missing means no. */
+  harm?: boolean;
 }
 
 /**
@@ -189,7 +192,7 @@ export interface OutsideCheck {
   result: VerdictResult;
   /** Independent origins that back the core claims, after merging copies. */
   coreOrigins: string[];
-  /** Claims an editor should correct or leave out (partial or contradicted). */
+  /** Claims where the sources say something else (partial or contradicted). */
   needsCorrection: string[];
 }
 
@@ -200,7 +203,7 @@ export type StoryStatus = "gathering" | "verified" | "witness_corroborated" | "h
 export interface StatusDecision {
   status: StoryStatus;
   effectiveWitnesses: number;
-  /** Short machine-readable reasons, for editors and for tuning. */
+  /** Short machine-readable reasons, for the owner's pages and for tuning. */
   reasons: string[];
 }
 

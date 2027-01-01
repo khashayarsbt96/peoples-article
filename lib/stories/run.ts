@@ -52,17 +52,16 @@ export async function placeWaiting(store: StoryStore, reader: StructuredModel, o
           await store.noteCompareFailure(account.accountId, placed.reason === "refused" ? MAX_COMPARE_ATTEMPTS : account.attempts + 1);
           continue;
         }
-        const { claims, stances } = placed.value;
-        const storyId =
-          placed.value.storyId ??
-          (await store.createStory({
-            country: account.event.country,
-            eventType: account.event.type,
-            place: account.event.place,
-            eventDate: account.eventDate,
-            summary: account.summary,
-          }));
-        await store.attach(storyId, account.accountId, claims, stances);
+        const { claims, stances, takesOver } = placed.value;
+        const event = {
+          country: account.event.country,
+          eventType: account.event.type,
+          place: account.event.place,
+          eventDate: account.eventDate,
+          summary: account.summary,
+        };
+        const storyId = placed.value.storyId ?? (await store.createStory(event));
+        await store.attach(storyId, account.accountId, claims, stances, takesOver ? event : undefined);
         touched.add(storyId);
       }
     } finally {
@@ -82,7 +81,10 @@ async function load(id: string, store: StoryStore): Promise<{ story: StoryRecord
   const story = await store.getStory(id);
   if (!story) return null;
   const members = await store.getMembers(id);
-  const verified = await store.verifiedStories([...new Set(members.map((m) => m.contributorId))], id);
+  // Only writers with a confirmed number gain weight. A passkey can be made to
+  // join stories the news has already confirmed, and then thrown away.
+  const known = members.filter((m) => m.phoneConfirmed).map((m) => m.contributorId);
+  const verified = await store.verifiedStories([...new Set(known)], id);
   const trust = new Map([...verified].map(([who, count]) => [who, trustOf(count)]));
   return { story, evaluation: evaluateStory(story.claims, members, trust) };
 }
@@ -91,8 +93,8 @@ async function load(id: string, store: StoryStore): Promise<{ story: StoryRecord
  * Score a story and take it as far as it can go now. Without an AI it is only
  * scored. Anything that fails is left for the next account or the scheduled job.
  *
- * The AI steps take minutes, and more people may write or an editor may decide
- * meanwhile. So the story is loaded again after each one, and what gets saved
+ * The AI steps take minutes, and more people may write or the owner may take the
+ * story down meanwhile. So the story is loaded again after each one, and what gets saved
  * is always worked out from the latest state.
  */
 export async function advanceStory(id: string, store: StoryStore, ai: FactCheckAI | null, options: AdvanceOptions): Promise<void> {
@@ -102,15 +104,17 @@ export async function advanceStory(id: string, store: StoryStore, ai: FactCheckA
   if (!current) return;
 
   if (ai && inTime() && checkDue(current.story, current.evaluation, now().getTime())) {
-    await checkNews(current.story, current.evaluation, store, ai, now(), options.maxChecksPerDay);
+    // Passkeys are free to make, so their stories can't use up the day's checks.
+    const limit = current.evaluation.withPasskeys ? Math.floor(options.maxChecksPerDay / 2) : options.maxChecksPerDay;
+    await checkNews(current.story, current.evaluation, store, ai, now(), limit);
     current = await load(id, store);
     if (!current) return;
   }
 
-  // Written for the editor to read. It stays off the site until they confirm it.
+  // Goes on the Fake news page as soon as it is written and its text is clean.
   if (ai && inTime() && wantsFalseReport(current.story)) {
     const basis = current.story.check!;
-    const result = await writeFalseReport(current.story, basis, ai.model, now());
+    const result = await writeFalseReport(current.story, basis, ai, now());
     const latest = await store.getStory(id);
     // A newer check may say something else, so the text only goes with its own.
     if (result.ok && latest && wantsFalseReport(latest)) {
@@ -121,38 +125,45 @@ export async function advanceStory(id: string, store: StoryStore, ai: FactCheckA
   }
 
   let written: Article | null = null;
-  if (ai && inTime() && current.story.check && decide(current.story, current.evaluation).wantsArticle) {
-    const result = await writeArticle(current.story, current.evaluation, current.story.check, ai.model, now());
+  if (ai && inTime() && current.story.check && decide(current.story, current.evaluation, now().getTime()).wantsArticle) {
+    const result = await writeArticle(current.story, current.evaluation, current.story.check, ai, now());
     if (result.ok) written = result.value;
     current = await load(id, store);
     if (!current) return;
   }
 
   const { story, evaluation } = current;
-  const decision = decide(story, evaluation);
+  const decision = decide(story, evaluation, now().getTime());
   // Another run may have written the article in the meantime: keep that one.
   const article = written && decision.wantsArticle ? written : story.article;
 
   const patch: StoryPatch = { evaluation, article, status: decision.status, reasons: decision.reasons };
   if (decision.publish) {
-    const approved = story.editorDecision === "publish";
     if (!article) {
       patch.status = "gathering";
       patch.reasons = ["article_waiting"];
-    } else if (article.problems.length > 0 && !approved && !story.publishedAt) {
+    } else if (article.problems.length > 0 && !story.publishedAt) {
       patch.status = "held_for_review";
       patch.reasons = article.problems;
-    } else if (article.problems.length > 0 && !approved && article !== story.article) {
-      // Already live: readers keep the version they have, and an editor is told
-      // why the new one was not used. Marked as current so it isn't rewritten
-      // for every new account.
-      patch.article = { ...story.article!, outside: article.outside, problems: article.problems };
-      patch.reasons = [...decision.reasons, ...article.problems];
+    } else if (article.problems.length > 0) {
+      // Already live: readers keep the version they have. The new one's faults
+      // are noted on it, so it is tried again later and not for every account.
+      const { outside, problems, tries, writtenAt } = article;
+      patch.article = { ...story.article!, outside, problems, tries, writtenAt };
+      patch.reasons = [...decision.reasons, ...problems];
     } else {
       Object.assign(patch, publishing(story, article !== story.article, now().toISOString()));
     }
+  } else if (story.publishedAt) {
+    // News outlets now contradict it.
+    Object.assign(patch, takingDown(story, now().toISOString()));
   }
-  await store.updateStory(id, patch, { unlessRejected: true });
+  await store.updateStory(id, patch, { unlessTakenDown: true });
+}
+
+/** Takes a story off the site, with an entry in its public log for when it comes back. */
+export function takingDown(story: StoryRecord, at: string): Pick<StoryPatch, "publishedAt" | "log"> {
+  return { publishedAt: null, log: story.publishedAt ? [...story.log, { at, kind: "taken_down" }] : story.log };
 }
 
 /** What changes for readers, with an entry in the story's public log. */

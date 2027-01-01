@@ -5,7 +5,7 @@ import type { CheckState, SubmissionKind } from "./types";
  * What a writer sees about their own account. Deliberately coarse: no claim
  * verdicts, no sources and no scores, so nobody can rewrite a story until it
  * passes, and a witness whose story the media hasn't covered yet isn't shown
- * "no coverage" as if it were a judgement. Editors see the full report.
+ * "no coverage" as if it were a judgement. Only the site's owner sees the full report.
  */
 export type WriterStatus = "received" | "background" | "comparing" | "held" | "published" | "not_published";
 

@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getStoryStore } from "@/lib/db";
+import { isEditor } from "@/lib/editors";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
+import { getSession } from "@/lib/session";
 import { publicStory } from "@/lib/stories/public";
 import { StoryLabel } from "../../_components/StoryCard";
 import { fill } from "../../FactCheckView";
@@ -14,7 +16,8 @@ export default async function StoryPage({ params }: PageProps<"/[lang]/stories/[
   const record = await getStoryStore().getStory(id);
   const story = record && publicStory(record, lang);
   if (!story) notFound();
-  const t = getDictionary(lang).published;
+  const dict = getDictionary(lang);
+  const t = dict.published;
   const day = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeZone: "UTC" });
   const moment = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
 
@@ -23,6 +26,11 @@ export default async function StoryPage({ params }: PageProps<"/[lang]/stories/[
       <p>
         <Link href={`/${lang}/latest`}>{t.back}</Link>
       </p>
+      {isEditor(await getSession()) && (
+        <p>
+          <Link href={`/${lang}/editor/stories/${story.id}`}>{dict.editor.stories.manage}</Link>
+        </p>
+      )}
       {story.example && <p className="story-badge">{t.exampleBadge}</p>}
       <h1 dir="auto">{story.headline}</h1>
       <StoryLabel story={story} t={t} lang={lang} />

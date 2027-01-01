@@ -14,7 +14,7 @@ import {
   type OutsideResult,
   type SubmissionKind,
 } from "./types";
-import { DEFAULT_RULES, decideVerdicts, outsideCheck, type VerdictRules } from "./verdicts";
+import { DEFAULT_RULES, decideVerdicts, harmConfirmed, outsideCheck, type VerdictRules } from "./verdicts";
 
 /*
  * The automatic fact check, in two parts:
@@ -157,7 +157,7 @@ export async function checkAccount(
         ],
         consistency: null,
         outside: checked.value.outside.result,
-        needsEditor: report.safety.deaths_or_injuries || report.safety.names_private_individual,
+        harmUnconfirmed: report.safety.deaths_or_injuries && !harmConfirmed(report.claims, checked.value),
       }),
     },
   };
@@ -196,6 +196,7 @@ export function traceClaims(proposed: Extraction["claims"], text: string): { cla
       basis: c.basis,
       attributedTo: c.basis === "reported" ? c.attributed_to : null,
       isStatement: c.is_statement,
+      ...(c.reports_harm && { harm: true }),
     }));
   return { claims, dropped: proposed.length - traced.length };
 }

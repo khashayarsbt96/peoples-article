@@ -10,7 +10,7 @@ import { getSession } from "@/lib/session";
 /**
  * The writer's own accounts with a plain status each. On purpose this shows
  * no claim verdicts, sources or scores (Khashayar, 19 December 2026): only
- * editors see those, so the check can't be used to tune a story until it passes.
+ * the site's owner sees those, so the check can't be used to tune a story until it passes.
  */
 export default async function AccountsPage({ params }: PageProps<"/[lang]/accounts">) {
   const { lang } = await params;

@@ -5,13 +5,12 @@ import { isEditor } from "@/lib/editors";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
 import { getSession } from "@/lib/session";
-import { canPublish } from "@/lib/stories/decide";
 import { canListFalse } from "@/lib/stories/falseReport";
 import type { Dictionary } from "@/lib/i18n/en";
 import { SourceList, fill } from "../../../FactCheckView";
-import DecisionButtons, { type Choice } from "./DecisionButtons";
+import TakeDownButton from "./TakeDownButton";
 
-/** Editors only: one story, why it has its status, the article, and what its people say. */
+/** The owner only: one story, why it has its status, the article, what its people say, and the take-down button. */
 export default async function EditorStoryPage({ params }: PageProps<"/[lang]/editor/stories/[id]">) {
   const { lang, id } = await params;
   if (!isLocale(lang)) notFound();
@@ -30,21 +29,17 @@ export default async function EditorStoryPage({ params }: PageProps<"/[lang]/edi
   const moment = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" });
   const e = story.evaluation;
   const live = story.publishedAt !== null;
-  const rejected = story.status === "not_published";
-  const publishable = canPublish(story);
-  const waiting = story.editorDecision === "publish" && !live;
   const tallies = new Map(e?.tallies.map((x) => [x.claimId, x]));
   const verdicts = new Map(story.check?.verdicts.map((v) => [v.claimId, v]));
   const sources = new Map(story.check?.sources.map((s) => [s.id, s]));
   const falseReport = story.check?.falseReport;
-  const choices: Choice[] = [];
-  if (!live && !waiting && publishable) choices.push({ decision: "publish", label: t.publish });
-  if (!rejected) choices.push({ decision: "reject", label: live ? t.takeDown : t.reject, secondary: true });
+  const listed = canListFalse(story);
   const reason = (r: string) => dict.check.reasons[r as keyof Dictionary["check"]["reasons"]] ?? r;
 
   const facts: [string, string][] = [
     [t.facts.people, num.format(e?.people ?? 0)],
-    [t.facts.weight, num.format(e?.effectiveWitnesses ?? 0)],
+    // The weight only matters for people with a confirmed number; with passkeys it is the number of people.
+    e?.withPasskeys ? [t.facts.confirmedPeople, num.format(e.confirmedPeople)] : [t.facts.weight, num.format(e?.effectiveWitnesses ?? 0)],
     [t.facts.agreement, e?.consistency == null ? "–" : percent.format(e.consistency)],
     [t.facts.outside, story.check ? dict.check.verdicts[story.check.outside.result] : t.notChecked],
     [t.facts.place, story.place ?? dict.editor.none],
@@ -76,9 +71,15 @@ export default async function EditorStoryPage({ params }: PageProps<"/[lang]/edi
             </ul>
           </div>
         )}
-        {waiting && <p>{t.approvedWaiting}</p>}
-        {!live && !publishable && <p className="muted">{t.tooFew}</p>}
-        <DecisionButtons id={story.id} t={t} choices={choices} />
+        {e?.withPasskeys && <p className="muted">{t.withPasskeys}</p>}
+        {story.takenDown ? (
+          <>
+            <p>{t.takenDown}</p>
+            <TakeDownButton id={story.id} decision="put_back" label={t.putBack} t={t} />
+          </>
+        ) : (
+          <TakeDownButton id={story.id} decision="take_down" label={live || listed ? t.takeDown : t.keepOff} t={t} />
+        )}
       </section>
 
       {story.check?.outside.result === "contradicted" && (
@@ -86,7 +87,7 @@ export default async function EditorStoryPage({ params }: PageProps<"/[lang]/edi
           <h2>{t.falseTitle}</h2>
           {falseReport ? (
             <>
-              <p>{falseReport.listedAt ? fill(t.falseListed, { date: moment.format(new Date(falseReport.listedAt)) }) : t.falseSuggested}</p>
+              {listed && falseReport.listedAt && <p>{fill(t.falseListed, { date: moment.format(new Date(falseReport.listedAt)) })}</p>}
               <p>
                 <strong>{dict.falseReports.claim}:</strong> <span dir="auto">{falseReport.claim[lang]}</span>
               </p>
@@ -98,20 +99,9 @@ export default async function EditorStoryPage({ params }: PageProps<"/[lang]/edi
                   {t.falseProblems[p]}
                 </p>
               ))}
-              <DecisionButtons
-                id={story.id}
-                t={t}
-                choices={
-                  falseReport.listedAt
-                    ? [{ decision: "unlist_false", label: t.falseUnlist, secondary: true }]
-                    : canListFalse(story)
-                      ? [{ decision: "list_false", label: t.falseList, secondary: true, text: falseReport.writtenAt }]
-                      : []
-                }
-              />
             </>
           ) : (
-            <p className="muted">{t.falseWriting}</p>
+            <p className="muted">{t.falseNone}</p>
           )}
         </section>
       )}
