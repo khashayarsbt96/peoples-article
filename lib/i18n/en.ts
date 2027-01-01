@@ -101,6 +101,7 @@ const en = {
     claim: "The claim",
     fact: "What news outlets report",
     checkedOn: "Checked on {date}",
+    note: "AI compared this claim with news reports and wrote this text. An editor approved it before it was listed here. AI can make mistakes.",
     howTitle: "How a claim ends up here",
     how: "Credible news outlets report the opposite, and an editor has confirmed it. If the news simply hasn't covered something, we don't list it here, because that doesn't make it false.",
     people: "People who sent these claims may have been honestly mistaken. We never show who they are.",
