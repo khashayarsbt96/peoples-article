@@ -34,7 +34,7 @@ export default async function StoryPage({ params }: PageProps<"/[lang]/stories/[
       <p className="pre" dir="auto">
         {story.body}
       </p>
-      <p className="ai-note">{t.aiNote}</p>
+      <p className="story-note">{story.outside === "no_coverage" ? t.noteNoNews : t.note}</p>
 
       <section className="card stack">
         <h2>{t.howTitle}</h2>

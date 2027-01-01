@@ -30,7 +30,7 @@ export default function StoryCard({ story, t, lang }: { story: PublicStory; t: D
         </p>
         <StoryLabel story={story} t={t} lang={lang} />
         <p dir="auto">{story.body.split(/\n\s*\n/)[0]}</p>
-        <p className="ai-note">{t.aiNote}</p>
+        <p className="story-note">{t.noteShort}</p>
         <p>
           <Link href={href}>{t.readMore}</Link>
         </p>
