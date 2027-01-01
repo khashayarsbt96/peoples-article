@@ -23,6 +23,13 @@ export type StoryPatch = Partial<
   >
 >;
 
+export interface UpdateConditions {
+  /** Do nothing if an editor rejected the story meanwhile. */
+  unlessRejected?: boolean;
+  /** Do nothing if a newer news check replaced the one from this time, so old results never overwrite new ones. */
+  ifCheckedAt?: string;
+}
+
 export interface StoryStore {
   // --- Comparing accounts ---
   /** Take the comparing lock for a while. False if another server holds it. */
@@ -46,8 +53,8 @@ export interface StoryStore {
   startCheck(story: StoryRecord, now: string): Promise<boolean>;
   /** News checks started after this time, retries included. */
   countChecksSince(since: string): Promise<number>;
-  /** With `unlessRejected`, does nothing if an editor rejected the story meanwhile. Returns whether it saved. */
-  updateStory(id: string, patch: StoryPatch, options?: { unlessRejected?: boolean }): Promise<boolean>;
+  /** Saves the patch if the story still meets the conditions. Returns whether it saved. */
+  updateStory(id: string, patch: StoryPatch, conditions?: UpdateConditions): Promise<boolean>;
   /** Recent stories that may need another step, for the scheduled job. */
   listOpen(limit: number): Promise<string[]>;
 
@@ -296,14 +303,15 @@ export class SupabaseStoryStore implements StoryStore {
     return count;
   }
 
-  async updateStory(id: string, patch: StoryPatch, options: { unlessRejected?: boolean } = {}) {
+  async updateStory(id: string, patch: StoryPatch, conditions: UpdateConditions = {}) {
     const row: Row = { updated_at: new Date().toISOString() };
     for (const [key, value] of Object.entries(patch)) row[COLUMN[key as keyof StoryPatch]] = value;
     if (patch.evaluation) row.people = patch.evaluation.people;
     if (patch.editorDecision === null) row.editor_decision = "none";
     if (patch.editorDecision) row.active_at = row.updated_at;
     let query = this.sb.from("stories").update(row).eq("id", id);
-    if (options.unlessRejected) query = query.neq("editor_decision", "reject");
+    if (conditions.unlessRejected) query = query.neq("editor_decision", "reject");
+    if (conditions.ifCheckedAt) query = query.eq("news_check->>checkedAt", conditions.ifCheckedAt);
     const { data, error } = await query.select("id");
     if (error || !data) this.fail("updateStory");
     return data.length === 1;
@@ -501,9 +509,10 @@ export class MemoryStoryStore implements StoryStore {
     return this.checkStarts.filter((at) => at >= since).length;
   }
 
-  async updateStory(id: string, patch: StoryPatch, options: { unlessRejected?: boolean } = {}) {
+  async updateStory(id: string, patch: StoryPatch, conditions: UpdateConditions = {}) {
     const story = this.stories.get(id);
-    if (!story || (options.unlessRejected && story.editorDecision === "reject")) return false;
+    if (!story || (conditions.unlessRejected && story.editorDecision === "reject")) return false;
+    if (conditions.ifCheckedAt && story.check?.checkedAt !== conditions.ifCheckedAt) return false;
     this.set(id, copy(patch));
     return true;
   }

@@ -371,6 +371,21 @@ describe("the Fake news page", () => {
     expect(story.check?.falseReport).toBeUndefined();
   });
 
+  it("never lets an old news check overwrite a newer one when a claim is listed", async () => {
+    pretend.news = "contradicted";
+    await people(15);
+    const seen = await onlyStory(); // what the editor's page loaded
+    pretend.news = "confirmed";
+    vi.setSystemTime(Date.now() + 25 * 60 * 60_000);
+    await advanceStory(seen.id, memory.stories, ai, { maxChecksPerDay: 10 });
+
+    const listed = { ...seen.check!, falseReport: { ...seen.check!.falseReport!, listedAt: new Date().toISOString() } };
+    const patch = { editorDecision: "reject", publishedAt: null, check: listed } as const;
+    expect(await memory.stories.updateStory(seen.id, patch, { ifCheckedAt: seen.check!.checkedAt })).toBe(false);
+    expect(await onlyStory()).toMatchObject({ status: "verified", editorDecision: null, check: { outside: { result: "confirmed" } } });
+    expect(await falsePage()).toEqual([]);
+  });
+
   it("refuses a text that names a private person, and flags numbers nobody gave", async () => {
     pretend.news = "contradicted";
     pretend.namesPrivatePerson = true;

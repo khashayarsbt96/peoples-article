@@ -11,6 +11,8 @@ export interface Choice {
   decision: Decision;
   label: string;
   secondary?: boolean;
+  /** For list_false: which version of the text the editor is looking at. */
+  text?: string;
 }
 
 /** One button for each thing the editor can do with a story now. */
@@ -27,17 +29,18 @@ export default function DecisionButtons({
   const [busy, setBusy] = useState<Decision | null>(null);
   const [failed, setFailed] = useState(false);
 
-  async function send(decision: Decision) {
+  async function send({ decision, text }: Choice) {
     setBusy(decision);
     setFailed(false);
     try {
       const res = await fetch(`/api/editor/stories/${id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({ decision, text }),
       });
       if (!res.ok) setFailed(true);
-      else router.refresh();
+      // Also when it was refused because the story changed: show what it is now.
+      if (res.ok || res.status === 409) router.refresh();
     } catch {
       setFailed(true);
     } finally {
@@ -49,15 +52,15 @@ export default function DecisionButtons({
   return (
     <>
       <div className="row">
-        {choices.map(({ decision, label, secondary }) => (
+        {choices.map((choice) => (
           <button
-            key={decision}
+            key={choice.decision}
             type="button"
-            className={secondary ? "button secondary" : "button"}
+            className={choice.secondary ? "button secondary" : "button"}
             disabled={busy !== null}
-            onClick={() => send(decision)}
+            onClick={() => send(choice)}
           >
-            {busy === decision ? t.saving : label}
+            {busy === choice.decision ? t.saving : choice.label}
           </button>
         ))}
       </div>

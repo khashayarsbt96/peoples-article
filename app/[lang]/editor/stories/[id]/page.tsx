@@ -105,7 +105,7 @@ export default async function EditorStoryPage({ params }: PageProps<"/[lang]/edi
                   falseReport.listedAt
                     ? [{ decision: "unlist_false", label: t.falseUnlist, secondary: true }]
                     : canListFalse(story)
-                      ? [{ decision: "list_false", label: t.falseList, secondary: true }]
+                      ? [{ decision: "list_false", label: t.falseList, secondary: true, text: falseReport.writtenAt }]
                       : []
                 }
               />

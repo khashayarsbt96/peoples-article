@@ -113,8 +113,8 @@ export async function advanceStory(id: string, store: StoryStore, ai: FactCheckA
     const result = await writeFalseReport(current.story, basis, ai.model, now());
     const latest = await store.getStory(id);
     // A newer check may say something else, so the text only goes with its own.
-    if (result.ok && latest && wantsFalseReport(latest) && latest.check!.checkedAt === basis.checkedAt) {
-      await store.updateStory(id, { check: { ...latest.check!, falseReport: result.value } });
+    if (result.ok && latest && wantsFalseReport(latest)) {
+      await store.updateStory(id, { check: { ...latest.check!, falseReport: result.value } }, { ifCheckedAt: basis.checkedAt });
     }
     current = await load(id, store);
     if (!current) return;
