@@ -31,6 +31,9 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
       {telegram && (
         <>
           <p className="muted">{t.telegram.explain}</p>
+          <p className="warning" role="note">
+            {t.telegram.trace}
+          </p>
           <div className="row">
             {/* A plain link: this leaves our site, so it must not be prefetched. */}
             <a className="button" href={`/api/auth/telegram/start?lang=${lang}`}>

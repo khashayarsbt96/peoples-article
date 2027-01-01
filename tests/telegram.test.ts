@@ -78,6 +78,27 @@ describe("finishTelegram", () => {
     });
   });
 
+  it("uses only the number, and never logs what Telegram sent", async () => {
+    const log = ["info", "log", "warn", "error"].map((m) => vi.spyOn(console, m as "log").mockImplementation(() => {}));
+    const { result } = await finish({ phone_number: "989123456789", name: "Sara", picture: "https://t.me/p.jpg" });
+    expect(result).toEqual({ ok: true, phone: "+989123456789" });
+    for (const spy of log) expect(spy).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("lists field names but no values in demo mode", async () => {
+    const live = telegram;
+    vi.stubEnv("DEMO_MODE", "true");
+    vi.resetModules();
+    telegram = await import("@/lib/telegram");
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await finish({ phone_number: "989123456789", name: "Sara" });
+    expect(info.mock.calls).toEqual([["telegram: fields received: aud, exp, iat, iss, name, phone_number, sub"]]);
+    vi.restoreAllMocks();
+    vi.stubEnv("DEMO_MODE", "");
+    telegram = live;
+  });
+
   it("says so when the writer did not share a confirmed number", async () => {
     const noPhone = { ok: false, reason: "no_phone" };
     expect((await finish({})).result).toEqual(noPhone);

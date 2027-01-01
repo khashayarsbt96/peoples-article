@@ -87,6 +87,9 @@ export async function finishTelegram(
       algorithms: ["RS256", "ES256"],
       requiredClaims: ["exp", "sub"],
     });
+    // Demo only: the names of the fields Telegram sent, never their values, to
+    // check that it sends no more than we ask for. Only the number is read.
+    if (env.demoMode) console.info(`telegram: fields received: ${Object.keys(payload).sort().join(", ")}`);
     if (payload.phone_number_verified === false) return { ok: false, reason: "no_phone" };
     const phone = phoneFromClaim(payload.phone_number);
     return phone ? { ok: true, phone } : { ok: false, reason: "no_phone" };

@@ -90,6 +90,8 @@ To add another way in (for people without Telegram), write a module that ends wi
 
 Telegram is blocked inside Iran, so writers there need a VPN to sign in. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
 
+**What a sign-in leaves on the writer's phone** (seen on a real sign-in, January 1, 2027): a message in the official Telegram chat naming the site and the bot, with the browser, IP address and city, and a session called *Telegram Widgets* under Settings → Devices, which does not name the site. The sign-in page warns about both and says how to remove them. Telegram's message also says the site received the name, username and photo. We don't request those (`profile` is a separate scope), and the code reads only the number. Telegram Desktop's confirmation screen has [the same sentence built in for every site](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/boxes/url_auth_box_content.cpp), whatever was requested, so the message is probably fixed text too. To check what really arrives, sign in while demo mode is on and look for `telegram: fields received` in the Vercel logs: it lists field names, never values.
+
 ## Configuration
 
 Every secret is an environment variable; see [.env.example](.env.example). In production, add them in **Vercel → Project → Settings → Environment Variables**. Never commit them or paste them into chat.
