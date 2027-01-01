@@ -6,9 +6,10 @@ import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
 import { getSession } from "@/lib/session";
 import { canPublish } from "@/lib/stories/decide";
+import { canListFalse } from "@/lib/stories/falseReport";
 import type { Dictionary } from "@/lib/i18n/en";
 import { SourceList, fill } from "../../../FactCheckView";
-import DecisionButtons from "./DecisionButtons";
+import DecisionButtons, { type Choice } from "./DecisionButtons";
 
 /** Editors only: one story, why it has its status, the article, and what its people say. */
 export default async function EditorStoryPage({ params }: PageProps<"/[lang]/editor/stories/[id]">) {
@@ -35,6 +36,10 @@ export default async function EditorStoryPage({ params }: PageProps<"/[lang]/edi
   const tallies = new Map(e?.tallies.map((x) => [x.claimId, x]));
   const verdicts = new Map(story.check?.verdicts.map((v) => [v.claimId, v]));
   const sources = new Map(story.check?.sources.map((s) => [s.id, s]));
+  const falseReport = story.check?.falseReport;
+  const choices: Choice[] = [];
+  if (!live && !waiting && publishable) choices.push({ decision: "publish", label: t.publish });
+  if (!rejected) choices.push({ decision: "reject", label: live ? t.takeDown : t.reject, secondary: true });
   const reason = (r: string) => dict.check.reasons[r as keyof Dictionary["check"]["reasons"]] ?? r;
 
   const facts: [string, string][] = [
@@ -73,8 +78,43 @@ export default async function EditorStoryPage({ params }: PageProps<"/[lang]/edi
         )}
         {waiting && <p>{t.approvedWaiting}</p>}
         {!live && !publishable && <p className="muted">{t.tooFew}</p>}
-        <DecisionButtons id={story.id} t={t} live={live} canPublish={!live && !waiting && publishable} canReject={!rejected} />
+        <DecisionButtons id={story.id} t={t} choices={choices} />
       </section>
+
+      {story.check?.outside.result === "contradicted" && (
+        <section className="card stack">
+          <h2>{t.falseTitle}</h2>
+          {falseReport ? (
+            <>
+              <p>{falseReport.listedAt ? fill(t.falseListed, { date: moment.format(new Date(falseReport.listedAt)) }) : t.falseSuggested}</p>
+              <p>
+                <strong>{dict.falseReports.claim}:</strong> <span dir="auto">{falseReport.claim[lang]}</span>
+              </p>
+              <p>
+                <strong>{dict.falseReports.fact}:</strong> <span dir="auto">{falseReport.fact[lang]}</span>
+              </p>
+              {falseReport.problems.map((p) => (
+                <p key={p} className="warning">
+                  {t.falseProblems[p]}
+                </p>
+              ))}
+              <DecisionButtons
+                id={story.id}
+                t={t}
+                choices={
+                  falseReport.listedAt
+                    ? [{ decision: "unlist_false", label: t.falseUnlist, secondary: true }]
+                    : canListFalse(story)
+                      ? [{ decision: "list_false", label: t.falseList, secondary: true, text: falseReport.writtenAt }]
+                      : []
+                }
+              />
+            </>
+          ) : (
+            <p className="muted">{t.falseWriting}</p>
+          )}
+        </section>
+      )}
 
       <dl className="facts">
         {facts.map(([label, value]) => (

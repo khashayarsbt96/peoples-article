@@ -293,6 +293,7 @@ export default function WriteChat({
                 </label>
               </div>
               {lengthHint && <p className="error">{lengthHint}</p>}
+              <p className="muted small">{t.responsibility}</p>
               <div className="row">
                 <button type="submit" className="button" disabled={busy}>
                   {phase === "polishing" ? t.polishing : t.polish}

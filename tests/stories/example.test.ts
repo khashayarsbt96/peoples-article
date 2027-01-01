@@ -3,8 +3,8 @@ import { MemoryStore } from "@/lib/db";
 import { locales } from "@/lib/i18n/config";
 import { newNumbers } from "@/lib/factGuard";
 import { addExamples, isExample } from "@/lib/stories/example";
-import { articleFacts } from "@/lib/stories/prompts";
-import { publicStory } from "@/lib/stories/public";
+import { articleFacts, falseReportFacts } from "@/lib/stories/prompts";
+import { publicFalseReport, publicStory, publicTopics } from "@/lib/stories/public";
 import { advanceStory } from "@/lib/stories/run";
 
 const seeded = async () => {
@@ -12,7 +12,7 @@ const seeded = async () => {
   addExamples(memory);
   const stories = await memory.stories.listForEditor(10);
   const byType = (type: string) => stories.find((s) => s.eventType === type)!;
-  return { memory, strike: byType("strike"), fire: byType("accident"), outage: byType("outage") };
+  return { memory, strike: byType("strike"), fire: byType("accident"), outage: byType("outage"), library: byType("other") };
 };
 
 describe("example stories on the demo link", () => {
@@ -48,6 +48,26 @@ describe("example stories on the demo link", () => {
       const points = story.claims.filter((c) => tally.get(c.id)!.shared).map((claim) => ({ claim, ...tally.get(claim.id)! }));
       const facts = articleFacts({ story, people: story.evaluation!.people, points, check: story.check! });
       for (const l of locales) expect(newNumbers(facts, `${story.article!.headline[l]} ${story.article!.body[l]}`)).toEqual([]);
+    }
+  });
+});
+
+describe("On review and Fake news on the demo link", () => {
+  it("lists two topics, and leaves out the ones with few people or someone hurt", async () => {
+    const { memory } = await seeded();
+    const topics = publicTopics(await memory.stories.listGathering(5, 100));
+    expect(topics.map((t) => t.eventType)).toEqual(["protest", "economy"]);
+    expect(topics.every((t) => t.example)).toBe(true);
+  });
+
+  it("lists the false claim in every language, with only numbers from the claim and the news", async () => {
+    const { memory, library } = await seeded();
+    expect(library).toMatchObject({ status: "not_published", publishedAt: null, check: { outside: { result: "contradicted" } } });
+    expect((await memory.stories.listFalse(10)).map((s) => s.id)).toEqual([library.id]);
+    for (const l of locales) {
+      const shown = publicFalseReport(library, l)!;
+      expect(shown).toMatchObject({ example: true, sources: [{ outlet: "Example News" }] });
+      expect(newNumbers(falseReportFacts(library, library.check!), `${shown.claim} ${shown.fact}`)).toEqual([]);
     }
   });
 });

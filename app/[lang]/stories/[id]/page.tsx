@@ -26,6 +26,7 @@ export default async function StoryPage({ params }: PageProps<"/[lang]/stories/[
       {story.example && <p className="story-badge">{t.exampleBadge}</p>}
       <h1 dir="auto">{story.headline}</h1>
       <StoryLabel story={story} t={t} lang={lang} />
+      <p className="muted small">{t.byline}</p>
       <p className="muted small">{fill(t.eventDate, { date: day.format(new Date(`${story.eventDate}T12:00:00Z`)) })}</p>
       <p className="story-brief" dir="auto">
         {story.summary}
@@ -33,6 +34,7 @@ export default async function StoryPage({ params }: PageProps<"/[lang]/stories/[
       <p className="pre" dir="auto">
         {story.body}
       </p>
+      <p className="story-note">{story.outside === "no_coverage" ? t.noteNoNews : t.note}</p>
 
       <section className="card stack">
         <h2>{t.howTitle}</h2>

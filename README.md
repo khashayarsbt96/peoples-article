@@ -12,11 +12,13 @@ A browser app where ordinary people write first-hand accounts of what is happeni
 - "Never add facts" is enforced twice: by the assistant's instructions, and by a deterministic check that flags any number in the draft that was not in the original.
 
 - **Comparing accounts and publishing** (see below): accounts of the same event become one story. When enough people agree and the news has been checked, the AI writes the article and it goes on the site by itself.
-- **Published stories** (home page, `/[lang]/latest`, `/[lang]/stories/[id]`): the article in all three languages, how many people reported it, what news sources say, and a log of changes. Never anything about the writers.
+- **Published stories** (home page, `/[lang]/latest`, `/[lang]/stories/[id]`): the article in all three languages, how many people reported it, what news sources say, and a log of changes. Never anything about the writers. A note under the headline says an AI wrote the article from people's accounts and that it is not the owner's view; a note under every story (shorter in the lists) says that several people sent the accounts and are responsible for them, what the AI did, and that AI can make mistakes; the footer of every page explains where the stories come from, and the writing form says that writers are responsible for what they write.
+- **On review** (`/[lang]/on-review`): topics still waiting for enough accounts. Shows only the kind of event, the country and the week (see [Privacy design](#privacy-design)).
+- **Fake news** (`/[lang]/fake-news`): claims that credible news outlets contradict, each confirmed by an editor, with what the outlets report instead and a note that AI wrote it and can make mistakes.
 - **Your accounts** (`/[lang]/accounts`): each writer sees their own accounts with a plain status only (received, being compared, waiting for an editor, published). No scores, verdicts or sources, so the check can't be used to tune a story until it passes.
 - **Editor screens** (`/[lang]/editor`): every story with its score, points, news check and article, buttons to publish it or take it down, and every account. Only the people listed in `EDITOR_IDS` can open them.
 
-Not yet built: the *On review* and *Fake news* pages (they are empty), merging or splitting stories by hand, and pictures.
+Not yet built: merging or splitting stories by hand, and pictures.
 
 ## Running locally
 
@@ -50,6 +52,8 @@ Runs by itself in the background after each account is saved ([app/api/accounts/
 | Witness-corroborated (published, labelled "Not yet confirmed by any outside source") | 30 new people (weight 6), at least 70% agreement, and the news has nothing or only part of it |
 | Held for review | Someone was hurt or killed, a private person is named, agreement is under 50%, the news says otherwise, or a spike |
 
+**When the news says otherwise** ([falseReport.ts](lib/stories/falseReport.ts)). If approved outlets contradict a main claim, the story is held and the AI writes a short text for the *Fake news* page: the claim, and what the outlets report. It goes on the page only when an editor confirms it, and the editor can take it off again. "No coverage" is never treated as false, and neither is a wrong detail in a story that is otherwise right. The text is stored with the news check it rests on, so a newer check always drops it. A text that names a private person can't be listed.
+
 The thresholds are in `STATUS_RULES` ([status.ts](lib/factcheck/status.ts)) and `STORY_RULES` ([score.ts](lib/stories/score.ts)). An editor can publish by hand from 3 people who agree on a main claim; the news check still runs first. A published story stays up when trouble appears later, so that a flood of false accounts can't remove a true story; it is flagged for an editor, who can take it down.
 
 Two fixes from the first hand-run test (the Hormuz story, kept as a test case in [tests/factcheck/hormuz.test.ts](tests/factcheck/hormuz.test.ts)):
@@ -67,7 +71,7 @@ Two fixes from the first hand-run test (the Hormuz story, kept as a test case in
 
 ## Demo link (no keys needed)
 
-To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. It starts with three made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): one published, one waiting for an editor, one still gathering. If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
+To look at the site before any service is set up, deploy it on Vercel with a single environment variable, `DEMO_MODE=true`. In demo mode no SMS is sent (sign in with any number and the code `000000`), nothing is stored, and a banner on every page says so. It starts with six made-up example stories, clearly marked ([lib/stories/example.ts](lib/stories/example.ts)): one published, one waiting for an editor, one on the *Fake news* page, and three still gathering (two are on the *On review* page; the third has too few people to be listed). If `ANTHROPIC_API_KEY` is also set, the real AI drafts are used; otherwise the draft is the writer's own text.
 
 With `ANTHROPIC_API_KEY` set, the demo link also runs the fact check while the writer waits (1 to 3 minutes) and shows the full claim-by-claim result under the saved account ([app/api/factcheck/preview/route.ts](app/api/factcheck/preview/route.ts)), so the check can be tried out. Everyone signed in on the demo link can open the editor screens. The demo allows 5 checks per person per hour and 30 per server per day, since each one costs money. Accounts are kept in memory only and can disappear at any time.
 
@@ -82,6 +86,8 @@ Writers prove they have a real phone number, which is what makes counting people
 
 Both ways produce the same hash, so one number is one contributor however they sign in. With the Telegram settings present, the Telegram button also appears in demo mode, so it can be tried before the site opens.
 
+To add another way in (for people without Telegram), write a module that ends with a confirmed `+`-number, then hash it and create the session as [the Telegram callback](app/api/auth/telegram/callback/route.ts) does, and add its button to [the sign-in page](app/[lang]/login/page.tsx).
+
 Telegram is blocked inside Iran, so writers there need a VPN to sign in. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
 
 ## Configuration
@@ -93,7 +99,8 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 | `SESSION_SECRET`, `PHONE_HASH_PEPPER` | Generate each with `openssl rand -base64 48`. Back up the pepper: changing it gives every contributor a new identity. |
 | `TELEGRAM_CLIENT_ID`, `TELEGRAM_CLIENT_SECRET` | @BotFather in Telegram → your bot → Login Widget |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_VERIFY_SERVICE_SID` | Optional, for SMS codes. Twilio console → Verify → create a service |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API |
+| `SUPABASE_URL` | Supabase → **Connect** (top of the project page) → Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API Keys → **Secret key** (starts with `sb_secret_`). It replaces the older `service_role` key, which Supabase is retiring in early 2027 |
 | `ANTHROPIC_API_KEY` | Claude Console (platform.claude.com) → API keys. Used for the writing assistant and the fact check |
 | `CLAUDE_POLISH_MODEL` | Optional, defaults to `claude-sonnet-5-5` |
 | `CLAUDE_READ_MODEL` | Optional, reads and compares accounts, defaults to `claude-sonnet-5-6` |
@@ -103,7 +110,9 @@ Every secret is an environment variable; see [.env.example](.env.example). In pr
 | `CRON_SECRET` | Generate a random string of letters and numbers (at least 16). Vercel sends it to the scheduled job |
 | `EDITOR_IDS` | Private IDs of the editors, separated by commas. Each person finds theirs at the bottom of their "Your accounts" page |
 
-Database: run [supabase/migrations/0001_init.sql](supabase/migrations/0001_init.sql) then [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql) and [0003_stories.sql](supabase/migrations/0003_stories.sql) in the Supabase SQL editor (or `supabase db push`). Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
+Database: run [0001_init.sql](supabase/migrations/0001_init.sql), [0002_fact_checks.sql](supabase/migrations/0002_fact_checks.sql), [0003_stories.sql](supabase/migrations/0003_stories.sql) and [0004_server_access.sql](supabase/migrations/0004_server_access.sql), in that order, in the Supabase SQL editor (or `supabase db push`). When creating the project, leave **Enable Data API** on, because the server talks to the database through it. Host the Supabase project in a region outside the pilot countries (for example Frankfurt).
+
+**Checking the connection.** `/api/db-check?key=...` shows a short report: it saves a made-up account and story with the site's own code, reads them back and deletes them. It uses the real database even in demo mode, which otherwise ignores it. Only the link with the right key runs it; [the route](app/api/db-check/route.ts) holds the key's SHA-256 and says how to change it. Use it after changing a key, or to see whether a free Supabase project has gone to sleep.
 
 ## Privacy design
 
@@ -111,11 +120,12 @@ Contributor safety is the top risk, so:
 
 - **No phone numbers in our database.** Telegram (or Twilio Verify) confirms the number; we keep only `HMAC(number, pepper)`. We deliberately do not use Supabase's built-in phone login, because it stores the number in plain text. (Twilio itself keeps verification logs; review its data retention settings.)
 - No names, emails or IP addresses are stored. IPs are used in memory for rate limiting only.
-- Row Level Security is on with no policies, so the public Supabase key can read nothing; only the server uses the service role key.
+- Row Level Security is on with no policies, so the public Supabase key can read nothing; only the server uses the secret (service role) key.
 - Account text is never written to server logs, and errors from Telegram and Twilio are not logged because they can contain the number.
 - Only the account text, rough place and date are sent to the AI; never the phone number or contributor id.
 - Fact-check web searches are about the public event only; the instructions forbid putting the writer's personal details or a private person's name in a query.
-- Published pages are built from a fixed list of fields, with no link to the accounts or who wrote them.
+- Published pages are built from a fixed list of fields, with no link to the accounts or who wrote them ([lib/stories/public.ts](lib/stories/public.ts)).
+- The *On review* page is vague on purpose, because those people took a risk and nothing is published yet. It never shows the town, the exact day, the number of people or any text. A topic is listed only from 5 people on (`TOPIC_MIN_PEOPLE`), similar topics share one line, and topics where someone was hurt or a private person is named are never listed.
 - Fact-check reports contain claims and short quotes from the account, so they get the same protection as accounts (no public access, deleted with the account).
 - Strict headers: no referrer, no framing, no geolocation/camera/microphone, and pages are marked `noindex` during the pilot.
 
