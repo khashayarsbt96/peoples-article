@@ -21,7 +21,7 @@ export type PolishResult =
   | { ok: true; draft: Draft; demo?: boolean }
   | { ok: false; reason: "not_configured" | "refused" | "error" };
 
-const SYSTEM_PROMPT = `You are the writing assistant of People's Article, a platform where ordinary people in Israel and Iran publish first-hand accounts of events they lived through (war, protests, strikes, politics, the economy).
+const SYSTEM_PROMPT = `You are the writing assistant of People's Article, a platform where ordinary people publish first-hand accounts of events they lived through (war, protests, strikes, politics, the economy).
 
 Your only job is to rewrite one person's account into clear, neutral article style so others can read it. The person will review and approve your draft before anything is saved.
 

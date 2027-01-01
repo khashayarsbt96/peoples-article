@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getStore } from "@/lib/db";
 import { env, isProduction } from "@/lib/env";
 import { clientIp, jsonError, sameOrigin } from "@/lib/http";
+import { canWriteHere } from "@/lib/location";
 import { beginPasskey, PASSKEY_COOKIE, PASSKEY_COOKIE_PATH, PASSKEY_MINUTES } from "@/lib/passkeys";
 import { rateLimit } from "@/lib/rateLimit";
 
@@ -13,6 +14,7 @@ const DAY_MS = 24 * 60 * 60_000;
 /** First step: what the browser needs to make or use a passkey. */
 export async function POST(request: NextRequest) {
   if (!(await sameOrigin())) return jsonError("forbidden", 403);
+  if (!(await canWriteHere())) return jsonError("place_closed", 403);
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return jsonError("generic", 400);
   const { mode } = parsed.data;

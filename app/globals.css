@@ -96,6 +96,10 @@ input, select, textarea {
   border: 1px solid var(--border); border-radius: 0; padding: 0.55rem 0.7rem; width: 100%;
 }
 textarea { resize: vertical; }
+.place-check { margin-block-start: 1rem; }
+.check-line { display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; }
+.check-line input { width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; flex: none; cursor: inherit; }
+.check-line + p { margin: 0.35rem 0 0; padding-inline-start: 1.75rem; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
   outline: 3px solid #3b82f6; outline-offset: 2px;
 }

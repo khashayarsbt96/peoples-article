@@ -3,6 +3,7 @@ import { SaveRequest } from "@/lib/accountInput";
 import { getStore } from "@/lib/db";
 import { env } from "@/lib/env";
 import { jsonError, sameOrigin } from "@/lib/http";
+import { canWriteHere } from "@/lib/location";
 import { rateLimit } from "@/lib/rateLimit";
 import { getSession } from "@/lib/session";
 import { moveStories, readSavedAccount } from "@/lib/stories/process";
@@ -35,6 +36,7 @@ async function withinPasskeyLimit(contributorId: string): Promise<boolean> {
 
 export async function POST(request: Request) {
   if (!(await sameOrigin())) return jsonError("forbidden", 403);
+  if (!(await canWriteHere())) return jsonError("place_closed", 403);
   const contributorId = await getSession();
   if (!contributorId) return jsonError("unauthorized", 401);
   if (!rateLimit(`save:${contributorId}`, 20, 60 * 60_000)) return jsonError("rate_limited", 429);

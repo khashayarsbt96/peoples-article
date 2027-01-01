@@ -1,3 +1,7 @@
+/** Shown to people in a place where nobody can write yet (lib/location.ts). */
+const PLACE_CLOSED =
+  "You can't sign in or send an account from the place you are connecting from. The AI that prepares our articles isn't offered in some countries, including Iran, so we may not give it anything written there. This is about where you are now, not your nationality. You can still read everything on this site. We hope to open it to writers in Iran later.";
+
 const en = {
   meta: {
     title: "People's Article",
@@ -19,7 +23,7 @@ const en = {
     editor: "Manage",
   },
   home: {
-    pilot: "Pilot: Israel and Iran. Hebrew, Persian and English.",
+    pilot: "Pilot: Israel. Hebrew, Persian and English.",
     aboutTitle: "Where the stories come from",
     about:
       "The stories on this site come from people who write to us about things they saw or lived through themselves. They are responsible for what they send. An AI compares their accounts, checks them against the news and writes the articles. When enough accounts agree, a story is published automatically, and no person approves it first. Stories about people being hurt or killed are published only if news outlets confirm it. A label on each article says whether news sources confirm it. The site's owner does not write the accounts or the articles, and they do not express the owner's personal views. Articles can contain mistakes.",
@@ -106,6 +110,11 @@ const en = {
     how: "At least 3 independent news outlets report the opposite. Copies of one news agency's report count as one. The claim is then listed automatically. If the news simply hasn't covered something, we don't list it here, because that doesn't make it false.",
     people: "People who sent these claims may have been honestly mistaken. We never show who they are.",
   },
+  placeClosed: {
+    title: "You can't write from here yet",
+    text: PLACE_CLOSED,
+    read: "Read the latest stories",
+  },
   login: {
     title: "Sign in",
     explain:
@@ -141,6 +150,7 @@ const en = {
       waiting: "Waiting for your device…",
     },
     errors: {
+      place_closed: PLACE_CLOSED,
       invalid_phone: "Please enter the full number starting with + and the country code.",
       invalid_code: "That code is not right or has expired. Please try again.",
       rate_limited: "Too many attempts. Please wait a few minutes and try again.",
@@ -164,6 +174,11 @@ const en = {
     placeholder: "Write your account here…",
     signInNote: "Before the draft is made, you will be asked to sign in.",
     responsibility: "You are responsible for what you write. Write only what you saw or lived through yourself.",
+    place: {
+      confirm: "I am not in Iran right now, or in any of the other places listed below.",
+      list:
+        "Places we can't take accounts from yet: Iran, Afghanistan, Belarus, China (with Hong Kong and Macao), Cuba, Kosovo, Myanmar, North Korea, Russia, Syria, Venezuela, Western Sahara, Yemen, and the Crimea, Donetsk, Kherson, Luhansk and Zaporizhzhia regions of Ukraine. We also check which country your connection comes from. We don't save it.",
+    },
     countryLabel: "Country",
     countryNone: "Choose…",
     countries: { IL: "Israel", IR: "Iran" },
@@ -200,6 +215,7 @@ const en = {
     tooLong: "Please keep one account under 10,000 characters.",
     tooShort: "Please write a little more so there is something to work with.",
     errors: {
+      place_closed: PLACE_CLOSED,
       unauthorized: "Your session has ended. Please sign in again.",
       not_configured: "The writing assistant is not set up yet on this server.",
       refused: "The assistant could not work on this text. You can still save your original.",

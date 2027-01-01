@@ -25,6 +25,8 @@ export const PolishRequest = z.object({
     .optional()
     .or(z.literal("").transform(() => null))
     .transform((v) => v ?? null),
+  /** The writer ticked that they are not in a place we can't take accounts from (lib/location.ts). */
+  placeConfirmed: z.literal(true),
 });
 
 export const SaveRequest = PolishRequest.extend({

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FactCheckReport } from "@/lib/factcheck/types";
 import type { Dictionary } from "@/lib/i18n/en";
-import type { Locale } from "@/lib/i18n/config";
+import { pilotCountries, type Locale } from "@/lib/i18n/config";
 import FactCheckView, { fill } from "../FactCheckView";
 
 type T = Dictionary["write"];
@@ -34,6 +34,7 @@ interface Pending {
   country: string;
   place: string;
   date: string;
+  placeConfirmed: boolean;
   draft: Draft | null;
   title: string;
   body: string;
@@ -68,6 +69,7 @@ export default function WriteChat({
   const [country, setCountry] = useState("");
   const [place, setPlace] = useState("");
   const [date, setDate] = useState("");
+  const [placeConfirmed, setPlaceConfirmed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [phase, setPhase] = useState<Phase>("compose");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -95,7 +97,7 @@ export default function WriteChat({
   pendingRef.current =
     phase === "saved" || !text.trim()
       ? null
-      : { text, country, place, date, draft, title, body, newNumbers, isDemoDraft };
+      : { text, country, place, date, placeConfirmed, draft, title, body, newNumbers, isDemoDraft };
 
   function stash() {
     if (pendingRef.current) sessionStorage.setItem(PENDING_KEY, JSON.stringify(pendingRef.current));
@@ -113,6 +115,7 @@ export default function WriteChat({
         setCountry(p.country ?? "");
         setPlace(p.place ?? "");
         setDate(p.date ?? "");
+        setPlaceConfirmed(Boolean(p.placeConfirmed));
         setExpanded(true);
         if (p.draft) {
           setDraft(p.draft);
@@ -159,7 +162,7 @@ export default function WriteChat({
       const res = await fetch("/api/polish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed, locale: lang, approxPlace: place, eventDate: date }),
+        body: JSON.stringify({ text: trimmed, locale: lang, approxPlace: place, eventDate: date, placeConfirmed }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) return goSignIn();
@@ -193,6 +196,7 @@ export default function WriteChat({
           country,
           approxPlace: place,
           eventDate: date,
+          placeConfirmed,
           approvedTitle: useOriginal ? "" : title,
           approvedText: useOriginal ? text.trim() : body,
           polishedByAi: !useOriginal,
@@ -223,7 +227,7 @@ export default function WriteChat({
       const res = await fetch("/api/factcheck/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: text.trim(), approxPlace: place, eventDate: date, accountId }),
+        body: JSON.stringify({ text: text.trim(), approxPlace: place, eventDate: date, placeConfirmed, accountId }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.report) next = { state: "done", report: data.report };
@@ -245,6 +249,7 @@ export default function WriteChat({
     setPlace("");
     setDate("");
     setCountry("");
+    setPlaceConfirmed(false);
     setDraft(null);
     setNewNumbers([]);
     setError(null);
@@ -279,8 +284,11 @@ export default function WriteChat({
                   <span>{t.countryLabel}</span>
                   <select value={country} onChange={(e) => setCountry(e.target.value)} disabled={busy}>
                     <option value="">{t.countryNone}</option>
-                    <option value="IL">{t.countries.IL}</option>
-                    <option value="IR">{t.countries.IR}</option>
+                    {pilotCountries.map((c) => (
+                      <option key={c} value={c}>
+                        {t.countries[c]}
+                      </option>
+                    ))}
                   </select>
                 </label>
                 <label className="field">
@@ -293,6 +301,22 @@ export default function WriteChat({
                 </label>
               </div>
               {lengthHint && <p className="error">{lengthHint}</p>}
+              <div className="place-check">
+                <label className="check-line">
+                  <input
+                    type="checkbox"
+                    checked={placeConfirmed}
+                    onChange={(e) => setPlaceConfirmed(e.target.checked)}
+                    disabled={busy}
+                    aria-describedby="place-list"
+                    required
+                  />
+                  <span>{t.place.confirm}</span>
+                </label>
+                <p id="place-list" className="muted small">
+                  {t.place.list}
+                </p>
+              </div>
               <p className="muted small">{t.responsibility}</p>
               <div className="row">
                 <button type="submit" className="button" disabled={busy}>

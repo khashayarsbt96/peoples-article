@@ -2,9 +2,11 @@ import { notFound, redirect } from "next/navigation";
 import { env, fakeOtp } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n";
 import { isLocale } from "@/lib/i18n/config";
+import { canWriteHere } from "@/lib/location";
 import { smsConfigured } from "@/lib/otp";
 import { getSession } from "@/lib/session";
 import { telegramConfigured } from "@/lib/telegram";
+import PlaceClosed from "../_components/PlaceClosed";
 import LoginForm from "./LoginForm";
 import PasskeySignIn from "./PasskeySignIn";
 
@@ -12,6 +14,13 @@ export default async function LoginPage({ params, searchParams }: PageProps<"/[l
   const { lang } = await params;
   if (!isLocale(lang)) notFound();
   if (await getSession()) redirect(`/${lang}`);
+  if (!(await canWriteHere())) {
+    return (
+      <div className="narrow stack">
+        <PlaceClosed lang={lang} />
+      </div>
+    );
+  }
   const t = getDictionary(lang).login;
   const telegram = telegramConfigured();
   const sms = smsConfigured();
