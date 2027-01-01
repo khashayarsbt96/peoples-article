@@ -22,7 +22,7 @@ const en = {
     pilot: "Pilot: Israel and Iran. Hebrew, Persian and English.",
     aboutTitle: "Where the stories come from",
     about:
-      "The stories on this site are based on what people wrote to us about things they saw or lived through themselves. An AI compares their accounts, checks them against the news and writes the articles. An editor also reviews some of them. The site's owner does not write the accounts, and the articles do not express the owner's personal views. Articles can contain mistakes.",
+      "The stories on this site come from people who write to us about things they saw or lived through themselves. They are responsible for what they send. An AI compares their accounts, checks them against the news and writes the articles. When enough accounts agree, a story can be published automatically. An editor decides on some of them. A label on each article says whether news sources confirm it. The site's owner does not write the accounts or the articles, and they do not express the owner's personal views. Articles can contain mistakes.",
     privacyTitle: "How we protect you",
     privacy1: "We never store your phone number. We keep only a scrambled (hashed) copy to recognise you.",
     privacy2: "Your name is never shown. Published stories show only how many people reported them.",
@@ -41,7 +41,7 @@ const en = {
     },
     readMore: "Read the article",
     eventDate: "Date of the event: {date}",
-    byline: "Written by an AI from the accounts of people who reported this. It does not express the views of the site's owner.",
+    byline: "Written by an AI, not by the site's owner, from the accounts of people who reported this. It does not express the owner's views.",
     howTitle: "How this was checked",
     howPeople:
       "{n} different people wrote about this first-hand. The article uses only what several of them said. Who they are is never shown.",
@@ -126,6 +126,7 @@ const en = {
       "Tell me what happened, in your own words and your own language. Include what you saw, where (city or area is enough) and when. Leave out names and anything that could identify you.",
     placeholder: "Write your account here…",
     signInNote: "Before the draft is made, you will be asked to sign in with your phone number.",
+    responsibility: "You are responsible for what you write. Write only what you saw or lived through yourself.",
     countryLabel: "Country",
     countryNone: "Choose…",
     countries: { IL: "Israel", IR: "Iran" },
