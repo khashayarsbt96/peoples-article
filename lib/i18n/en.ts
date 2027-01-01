@@ -121,7 +121,7 @@ const en = {
     verifying: "Checking…",
     telegram: {
       explain:
-        "Telegram shares your number with us, to show that you are a real person. We never store it. Telegram may say that we also get your name and photo, but we don't ask for them or keep them.",
+        "Telegram gives us your number, which shows that you are a real person. It also sends us your Telegram profile (name, username, photo and ID), although we don't ask for it. We save none of this, only a scrambled copy of your number.",
       trace:
         "After you sign in, Telegram sends you a message that names this website, with the time and your rough location. If someone else might look at your phone, delete that message. Then open Settings → Devices in Telegram and end the session called “Telegram Widgets”.",
       button: "Continue with Telegram",

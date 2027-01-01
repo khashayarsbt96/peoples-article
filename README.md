@@ -81,7 +81,7 @@ Never set `DEMO_MODE` on the real site: anyone can sign in with any number.
 
 Writers prove they have a real phone number, which is what makes counting people meaningful.
 
-- **Telegram** ([lib/telegram.ts](lib/telegram.ts)), the main way: [Log in with Telegram](https://core.telegram.org/bots/telegram-login) gives us the number Telegram has already confirmed. It is free and works for Iranian and Israeli numbers. We ask for the number only, not the name, username or picture. In BotFather, open the bot's *Login Widget* and register both `https://YOUR-SITE` and `https://YOUR-SITE/api/auth/telegram/callback`.
+- **Telegram** ([lib/telegram.ts](lib/telegram.ts)), the main way: [Log in with Telegram](https://core.telegram.org/bots/telegram-login) gives us the number Telegram has already confirmed. It is free and works for Iranian and Israeli numbers. We ask for the number only. In BotFather, open the bot's *Login Widget* and register both `https://YOUR-SITE` and `https://YOUR-SITE/api/auth/telegram/callback`.
 - **SMS codes** ([lib/otp.ts](lib/otp.ts)), optional: Twilio Verify. [Twilio has blocked all messages to Iran since March 15, 2025](https://www.twilio.com/en-us/guidelines/ir/sms), so this cannot be the only way in. The SMS form is hidden until the three Twilio settings exist.
 
 Both ways produce the same hash, so one number is one contributor however they sign in. With the Telegram settings present, the Telegram button also appears in demo mode, so it can be tried before the site opens.
@@ -90,7 +90,9 @@ To add another way in (for people without Telegram), write a module that ends wi
 
 Telegram is blocked inside Iran, so writers there need a VPN to sign in. Telegram itself knows that a writer signed in here. Anonymous +888 numbers bought from Telegram are accepted, like other virtual numbers.
 
-**What a sign-in leaves on the writer's phone** (seen on a real sign-in, January 1, 2027): a message in the official Telegram chat naming the site and the bot, with the browser, IP address and city, and a session called *Telegram Widgets* under Settings → Devices, which does not name the site. The sign-in page warns about both and says how to remove them. Telegram's message also says the site received the name, username and photo. We don't request those (`profile` is a separate scope), and the code reads only the number. Telegram Desktop's confirmation screen has [the same sentence built in for every site](https://github.com/telegramdesktop/tdesktop/blob/dev/Telegram/SourceFiles/boxes/url_auth_box_content.cpp), whatever was requested, so the message is probably fixed text too. To check what really arrives, sign in while demo mode is on and look for `telegram: fields received` in the Vercel logs: it lists field names, never values.
+**What a sign-in leaves on the writer's phone** (seen on a real sign-in, January 1, 2027): a message in the official Telegram chat naming the site and the bot, with the browser, IP address and city, and a session called *Telegram Widgets* under Settings → Devices, which does not name the site. The sign-in page warns about both and says how to remove them.
+
+**What Telegram sends us.** We request only `openid phone`, the least that gives a number. Telegram sends the name, username, picture and account ID anyway (seen January 1, 2027), although [its documentation](https://core.telegram.org/bots/telegram-login) puts them under a separate `profile` scope, and describes no way to leave them out. [lib/telegram.ts](lib/telegram.ts) passes on the number and drops the rest, so none of it reaches the database, a cookie or the logs; [a test](tests/telegram.test.ts) checks this. To see what arrives now, sign in while demo mode is on and look for `telegram: fields received` in the Vercel logs: it lists field names, never values.
 
 ## Configuration
 
